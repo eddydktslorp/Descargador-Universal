@@ -195,10 +195,6 @@ pub fn build_analyze_args(
     args
 }
 
-fn size_in_mib(bytes: u64) -> String {
-    format!("{}M", (bytes / (1024 * 1024)).max(1))
-}
-
 fn filename_template(opts: &DownloadOptions) -> String {
     let base = match opts.filename_style.as_str() {
         "id_title" => "%(id).36B - %(title).90B [%(format_id).18B]",
@@ -320,14 +316,6 @@ pub fn build_download_args(opts: &DownloadOptions, paths: &Paths) -> Vec<OsStrin
         .into_iter()
         .map(OsString::from),
     );
-    let max_mb: u64 = std::env::var("MAX_FILE_SIZE_MB")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8192);
-    if max_mb > 0 {
-        args.push("--max-filesize".into());
-        args.push(size_in_mib(max_mb * 1024 * 1024).into());
-    }
     if opts.speed_limit_kb > 0 {
         args.push("--limit-rate".into());
         args.push(format!("{}K", opts.speed_limit_kb).into());
@@ -738,6 +726,7 @@ mod tests {
             ..Default::default()
         };
         let args = build_download_args(&audio, &paths);
+        assert!(!args.iter().any(|argument| argument == "--max-filesize"));
         assert!(args.iter().any(|a| a == "--audio-format"));
         assert!(args.iter().any(|a| a == "vorbis"));
         let webm = DownloadOptions {

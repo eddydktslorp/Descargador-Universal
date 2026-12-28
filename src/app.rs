@@ -2780,7 +2780,6 @@ fn settings_info(
     info_row(ui, "Carpeta de descargas", &downloads_dir.display().to_string(), palette);
     info_row(ui, "Descargas simultáneas", &max_concurrent.to_string(), palette);
     info_row(ui, "Trabajos máximos en historial", &max_jobs.to_string(), palette);
-    info_row(ui, "Límite de archivo por descarga", "8 GB", palette);
     info_row(ui, "Historial conservado", "7 días", palette);
     info_row(ui, "yt-dlp", if yt_found { "Disponible" } else { "No encontrado" }, palette);
     info_row(ui, "ffmpeg", if ff_found { "Disponible" } else { "No encontrado" }, palette);

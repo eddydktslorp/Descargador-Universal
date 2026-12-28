@@ -60,6 +60,7 @@ incluye en `bin\`; si compilas desde el código, colócalos ahí o en el `PATH`.
   formatos descargables, un escáner HTML en Rust busca imágenes y archivos.
 - **Video y audio:** MP4, WebM, MKV, MOV y AVI; MP3, M4A, Opus, FLAC, WAV, Vorbis y
   ALAC; H.264, VP9 y AV1 como preferencia. WebM queda restringido a VP9/AV1 + Opus/Vorbis.
+  Sin tope artificial de tamaño por archivo; el único límite real es la capacidad del disco.
 - **Opciones por descarga:** calidad máxima, formato de audio, contenedor, códec, nombre
   (`title_id`, `id_title`, `channel_title`), subtítulos por idioma, metadatos, miniatura,
   capítulos, velocidad máxima y fragmentos simultáneos.
@@ -140,7 +141,6 @@ target\debug\descargador-universal.exe --analyze "https://ejemplo.com/galeria"
 | `YTDLP_PATH`, `FFMPEG_PATH` | Rutas explícitas a los binarios |
 | `MAX_CONCURRENT` | Descargas simultáneas, 1–16 (3 por defecto) |
 | `MAX_JOBS` | Tamaño máximo del historial (500 por defecto) |
-| `MAX_FILE_SIZE_MB` | Límite de tamaño por descarga yt-dlp (8192 por defecto) |
 
 ### Estructura
 
