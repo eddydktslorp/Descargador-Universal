@@ -1,0 +1,15 @@
+# Build y empaquetado
+/target/
+/dist/
+
+# Binarios externos y datos locales de ejecución
+/bin/
+/data/
+/downloads/
+/.tmp/
+
+# Entorno y archivos del sistema
+.env
+*.log
+.DS_Store
+Thumbs.db
