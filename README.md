@@ -207,10 +207,8 @@ en tema oscuro y claro. Los scripts temporales de QA no forman parte del product
   carpeta temporal propia; ffmpeg se usa para unir/convertir medios.
 - El modo `--analyze` es una ayuda de diagnóstico y no abre interfaz.
 
-## Licencias
+## Licencia
 
-El código de la aplicación es propio de este proyecto. Las fuentes Space Grotesk y
-Unbounded están bajo SIL Open Font License 1.1; los textos completos están en
-`assets/fonts/OFL-SpaceGrotesk.txt` y `assets/fonts/OFL-Unbounded.txt`.
-`yt-dlp` y `ffmpeg` conservan sus licencias respectivas (Unlicense/GPL según su
-distribución; ffmpeg-static se distribuye como GPL).
+© 2026 **eddydktslorp**. El código original de Descargador Universal se distribuye bajo la [PolyForm Noncommercial License 1.0.0](LICENSE). Puedes usar, copiar, modificar y redistribuir el proyecto sin coste para fines no comerciales, siempre que conserves el aviso de autoría (`Required Notice`) y la licencia. El uso comercial no está permitido. Es una licencia de código disponible, no una licencia de código abierto aprobada por la OSI.
+
+Las fuentes Space Grotesk y Unbounded están bajo SIL Open Font License 1.1; los textos completos están en `assets/fonts/OFL-SpaceGrotesk.txt` y `assets/fonts/OFL-Unbounded.txt`. `yt-dlp` y `ffmpeg` conservan sus licencias respectivas (Unlicense/GPL según su distribución; ffmpeg-static se distribuye como GPL). Las dependencias y recursos de terceros no quedan cubiertos por la licencia del código original.

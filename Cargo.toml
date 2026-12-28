@@ -5,6 +5,7 @@ edition = "2021"
 description = "Descargador Universal: aplicación nativa de escritorio para Windows"
 authors = ["eddydktslorp"]
 repository = "https://github.com/eddydktslorp/Descargador-Universal"
+license = "PolyForm-Noncommercial-1.0.0"
 build = "build.rs"
 
 [features]
