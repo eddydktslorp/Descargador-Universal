@@ -9,6 +9,7 @@ use crate::theme::{self, Palette};
 use crate::theme::body_font;
 use crate::studio::StudioProvider;
 use crate::settings_support;
+use crate::tray::{TrayAction, TrayHandle};
 use crate::updater::{self, CheckOutcome, UpdateManifest};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect,
@@ -206,6 +207,14 @@ pub struct DesktopApp {
     update_rx: Option<mpsc::Receiver<UpdateEvent>>,
     update_auto_started: bool,
     update_check_silent: bool,
+    // Bandeja del sistema y cierre ordenado
+    tray: Option<TrayHandle>,
+    tray_rx: Option<mpsc::Receiver<TrayAction>>,
+    start_hidden: bool,
+    initial_visibility_done: bool,
+    closing: bool,
+    close_since: Option<Instant>,
+    close_sent: bool,
     // Avisos
     notice: Option<Notice>,
     job_states: HashMap<String, JobStatus>,
@@ -222,7 +231,7 @@ pub struct DesktopApp {
 }
 
 impl DesktopApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, start_hidden: bool) -> Self {
         StudioProvider::install_fonts(&cc.egui_ctx);
         StudioProvider::install_styles(&cc.egui_ctx);
         let paths = crate::store::Paths::discover();
@@ -248,7 +257,12 @@ impl DesktopApp {
         let fixed_scroll_y = std::env::var("ORBIS_SCROLL_Y")
             .ok()
             .and_then(|value| value.parse::<f32>().ok());
-        Self {
+        let tray_install = TrayHandle::install(&cc.egui_ctx);
+        let (tray, tray_rx, tray_error) = match tray_install {
+            Ok((handle, rx)) => (Some(handle), Some(rx), None),
+            Err(error) => (None, None, Some(error)),
+        };
+        let mut app = Self {
             core,
             view: initial_view,
             art: Art::load(&cc.egui_ctx),
@@ -279,6 +293,13 @@ impl DesktopApp {
             update_rx: None,
             update_auto_started: false,
             update_check_silent: true,
+            tray,
+            tray_rx,
+            start_hidden,
+            initial_visibility_done: false,
+            closing: false,
+            close_since: None,
+            close_sent: false,
             notice: None,
             job_states: HashMap::new(),
             pending_auto_url,
@@ -290,7 +311,16 @@ impl DesktopApp {
             screenshot_ready_since: None,
             screenshot_requested: false,
             fixed_scroll_y,
+        };
+        if let Some(error) = tray_error {
+            app.notify(
+                NoticeKind::Error,
+                "No se pudo activar la bandeja del sistema.",
+                Some(error),
+                None,
+            );
         }
+        app
     }
 
     fn time(ctx: &egui::Context) -> f32 {
@@ -313,12 +343,76 @@ impl DesktopApp {
         });
     }
 
+    fn show_window(ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    fn poll_tray(&mut self, ctx: &egui::Context) {
+        let mut actions = Vec::new();
+        if let Some(rx) = &self.tray_rx {
+            while let Ok(action) = rx.try_recv() {
+                actions.push(action);
+            }
+        }
+        for action in actions {
+            match action {
+                TrayAction::Show => Self::show_window(ctx),
+                TrayAction::Hide => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                TrayAction::CheckUpdates => {
+                    Self::show_window(ctx);
+                    self.view = View::Settings;
+                    self.start_update_check(ctx, false);
+                }
+                TrayAction::Quit => self.begin_close(),
+            }
+        }
+    }
+
+    fn begin_close(&mut self) {
+        if self.closing {
+            return;
+        }
+        self.closing = true;
+        self.close_since = Some(Instant::now());
+        let active_ids: Vec<String> = {
+            let guard = self.core.lock().unwrap();
+            guard
+                .jobs
+                .iter()
+                .filter(|job| job.status.is_active())
+                .map(|job| job.id.clone())
+                .collect()
+        };
+        for id in active_ids {
+            engine::cancel_job(&self.core, &id);
+        }
+    }
+
+    fn release_tray(&mut self) {
+        self.tray = None;
+        self.tray_rx = None;
+    }
+
     fn save_preferences(&mut self, ctx: &egui::Context, prefs: Preferences) {
         let sanitized = prefs.sanitized();
-        let previous_autostart = self.core.lock().unwrap().prefs.autostart;
-        if sanitized.autostart != previous_autostart {
-            if let Err(error) = crate::autostart::set_autostart(sanitized.autostart) {
+        let (previous_autostart, previous_hidden) = {
+            let guard = self.core.lock().unwrap();
+            (guard.prefs.autostart, guard.prefs.start_hidden)
+        };
+        if sanitized.autostart != previous_autostart
+            || sanitized.start_hidden != previous_hidden
+        {
+            if let Err(error) = crate::autostart::set_autostart(
+                sanitized.autostart,
+                sanitized.start_hidden,
+            ) {
                 self.settings_draft.autostart = previous_autostart;
+                self.settings_draft.start_hidden = previous_hidden;
                 self.notify(
                     NoticeKind::Error,
                     "No se pudo cambiar el inicio automático.",
@@ -737,6 +831,39 @@ fn short_url(url: &str) -> String {
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_tray(ctx);
+        if !self.initial_visibility_done {
+            self.initial_visibility_done = true;
+            if self.start_hidden {
+                let visible = self.tray.is_none();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
+            }
+        }
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        if close_requested && !self.close_sent {
+            self.begin_close();
+        }
+        if self.closing && !self.close_sent {
+            let active = self
+                .core
+                .lock()
+                .unwrap()
+                .jobs
+                .iter()
+                .any(|job| job.status.is_active());
+            let expired = self
+                .close_since
+                .map(|since| since.elapsed() >= Duration::from_secs(8))
+                .unwrap_or(true);
+            if !active || expired {
+                self.close_sent = true;
+                self.release_tray();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
         let screenshot_event = ctx.input(|input| {
             input.events.iter().find_map(|event| match event {
                 egui::Event::Screenshot { image, .. } => Some(image.clone()),
@@ -756,6 +883,7 @@ impl eframe::App for DesktopApp {
                     image::ColorType::Rgba8,
                 );
             }
+            self.release_tray();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
@@ -916,6 +1044,9 @@ impl eframe::App for DesktopApp {
         }
         if self.update_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if self.tray.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(500));
         }
         if self.screenshot_to.is_some() && !self.screenshot_requested {
             ctx.request_repaint_after(Duration::from_millis(100));
@@ -2642,9 +2773,166 @@ impl DesktopApp {
         }
 
         ui.add_space(14.0);
+        frame_card(ui, "RESPALDO LOCAL", palette, |ui| {
+            self.backup_section(ui, ctx, palette);
+        });
+
+        ui.add_space(14.0);
         frame_card(ui, "ACTUALIZACIONES", palette, |ui| {
             self.update_section(ui, ctx, palette);
         });
+    }
+
+    fn backup_section(&mut self, ui: &mut Ui, ctx: &egui::Context, palette: &Palette) {
+        let (downloads_dir, active, total) = {
+            let guard = self.core.lock().unwrap();
+            (
+                guard.paths.downloads_dir.clone(),
+                guard.jobs.iter().filter(|job| job.status.is_active()).count(),
+                guard.jobs.len(),
+            )
+        };
+        ui.label(
+            RichText::new("Respalda tus ajustes y el historial en un único archivo dentro de la carpeta de descargas. Restaurar el respaldo no borra los archivos descargados.")
+                .font(theme::body_font(12.5))
+                .color(palette.text2),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!(
+                "Carpeta de respaldos: {} · {total} trabajos en el historial actual.",
+                downloads_dir.display()
+            ))
+            .font(theme::body_font(11.5))
+            .color(palette.muted),
+        );
+        if active > 0 {
+            ui.label(
+                RichText::new("Hay descargas activas. Puedes exportar, pero espera a que terminen antes de importar un respaldo.")
+                    .font(theme::body_font(12.0))
+                    .color(palette.warn),
+            );
+        }
+        ui.add_space(8.0);
+        let mut export = false;
+        let mut import = false;
+        ui.horizontal_wrapped(|ui| {
+            if primary_button(ui, "Exportar respaldo", palette).clicked() {
+                export = true;
+            }
+            if ghost_button(ui, "Importar último respaldo", palette).clicked() {
+                import = true;
+            }
+        });
+        if export {
+            self.export_backup();
+        } else if import {
+            self.import_backup(ctx);
+        }
+    }
+
+    fn export_backup(&mut self) {
+        let result = {
+            let guard = self.core.lock().unwrap();
+            crate::store::export_backup(&guard.paths, &guard.prefs, &guard.jobs)
+        };
+        match result {
+            Ok(path) => self.notify(
+                NoticeKind::Success,
+                "Respaldo local exportado.",
+                Some(path.display().to_string()),
+                None,
+            ),
+            Err(error) => self.notify(
+                NoticeKind::Error,
+                "No se pudo exportar el respaldo.",
+                Some(error),
+                None,
+            ),
+        }
+    }
+
+    fn import_backup(&mut self, ctx: &egui::Context) {
+        let (downloads, active, previous_autostart, previous_hidden) = {
+            let guard = self.core.lock().unwrap();
+            (
+                guard.paths.downloads_dir.clone(),
+                guard.jobs.iter().filter(|job| job.status.is_active()).count(),
+                guard.prefs.autostart,
+                guard.prefs.start_hidden,
+            )
+        };
+        if active > 0 {
+            self.notify(
+                NoticeKind::Error,
+                "No se puede importar mientras hay descargas activas.",
+                Some("Espera a que terminen o cancélalas; después vuelve a intentarlo.".into()),
+                None,
+            );
+            return;
+        }
+        let backup = match crate::store::import_latest_backup(&downloads) {
+            Ok(backup) => backup,
+            Err(error) => {
+                self.notify(
+                    NoticeKind::Error,
+                    "No se pudo importar el respaldo.",
+                    Some(error),
+                    None,
+                );
+                return;
+            }
+        };
+        let autostart_changed = backup.preferences.autostart != previous_autostart
+            || backup.preferences.start_hidden != previous_hidden;
+        if autostart_changed {
+            if let Err(error) = crate::autostart::set_autostart(
+                backup.preferences.autostart,
+                backup.preferences.start_hidden,
+            ) {
+                self.notify(
+                    NoticeKind::Error,
+                    "No se pudo aplicar el inicio automático del respaldo.",
+                    Some(error),
+                    None,
+                );
+                return;
+            }
+        }
+        let preference_result = {
+            let mut guard = self.core.lock().unwrap();
+            guard.set_preferences(backup.preferences.clone())
+        };
+        if let Err(error) = preference_result {
+            if autostart_changed {
+                let _ = crate::autostart::set_autostart(previous_autostart, previous_hidden);
+            }
+            self.notify(
+                NoticeKind::Error,
+                "No se pudo guardar el respaldo importado.",
+                Some(error),
+                None,
+            );
+            return;
+        }
+        let restored_jobs = backup.jobs.len();
+        {
+            let mut guard = self.core.lock().unwrap();
+            guard.jobs = backup.jobs;
+            guard.persist_jobs();
+            guard.notify();
+        }
+        self.settings_draft = backup.preferences.clone();
+        StudioProvider::apply_theme(ctx, &backup.preferences.theme);
+        self.queue_filter = "all".into();
+        self.queue_search.clear();
+        self.notify(
+            NoticeKind::Success,
+            format!("Respaldo importado: {restored_jobs} trabajos en el historial."),
+            Some("Los ajustes ya están aplicados. Los archivos descargados no se han modificado.".into()),
+            None,
+        );
+        ctx.request_repaint();
     }
 
     fn update_section(&mut self, ui: &mut Ui, ctx: &egui::Context, palette: &Palette) {
@@ -2822,6 +3110,7 @@ impl DesktopApp {
             let data_dir = self.core.lock().unwrap().paths.data_dir.clone();
             match updater::install_update(&path, &data_dir) {
                 Ok(()) => {
+                    self.release_tray();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 Err(error) => {
@@ -3274,9 +3563,20 @@ fn settings_flow(ui: &mut Ui, prefs: &mut Preferences, palette: &Palette) {
     checkbox(ui, &mut prefs.auto_analyze_on_paste, "Analizar automáticamente al pegar", palette);
     checkbox(ui, &mut prefs.notifications, "Avisos al terminar una descarga", palette);
     checkbox(ui, &mut prefs.autostart, "Iniciar con Windows", palette);
+    if checkbox(
+        ui,
+        &mut prefs.start_hidden,
+        "Al iniciar con Windows, abrir en la bandeja",
+        palette,
+    )
+    .changed()
+        && prefs.start_hidden
+    {
+        prefs.autostart = true;
+    }
     ui.add(
         egui::Label::new(
-            RichText::new("ORBIS puede iniciar con Windows en tu sesión. Es opcional y se desactiva aquí mismo; al cerrar la app se detienen las descargas.")
+            RichText::new("ORBIS puede iniciar con Windows en tu sesión. Es opcional y se desactiva aquí mismo. El icono de la bandeja permite ocultar o recuperar la ventana; al salir se cancelan las descargas activas y no queda ningún proceso oculto.")
                 .font(theme::body_font(11.5))
                 .color(palette.muted),
         )

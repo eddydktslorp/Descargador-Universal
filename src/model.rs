@@ -109,6 +109,7 @@ pub struct Preferences {
     pub notifications: bool,
     pub animations: bool,
     pub autostart: bool,
+    pub start_hidden: bool,
 }
 
 impl Default for Preferences {
@@ -134,6 +135,7 @@ impl Default for Preferences {
             notifications: true,
             animations: true,
             autostart: false,
+            start_hidden: false,
         }
     }
 }

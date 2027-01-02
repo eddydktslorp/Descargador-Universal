@@ -10,6 +10,14 @@ fn quote_executable(path: &Path) -> String {
     format!("\"{}\"", path.display())
 }
 
+fn autostart_command(path: &Path, start_hidden: bool) -> String {
+    if start_hidden {
+        format!("{} --tray", quote_executable(path))
+    } else {
+        quote_executable(path)
+    }
+}
+
 fn run_reg(args: &[&str]) -> Result<std::process::Output, String> {
     let mut command = Command::new("reg.exe");
     command.args(args);
@@ -30,12 +38,12 @@ fn query_autostart(key: &str, value_name: &str) -> Result<bool, String> {
 
 /// Registra o quita el valor de arranque del usuario actual. Solo toca
 /// HKCU\Software\Microsoft\Windows\CurrentVersion\Run, nunca Machine.
-pub fn set_autostart(enabled: bool) -> Result<(), String> {
+pub fn set_autostart(enabled: bool, start_hidden: bool) -> Result<(), String> {
     let key = RUN_KEY;
     if enabled {
         let exe = std::env::current_exe()
             .map_err(|error| format!("No se pudo localizar ORBIS para el inicio automático: {error}."))?;
-        let value = quote_executable(&exe);
+        let value = autostart_command(&exe, start_hidden);
         let output = run_reg(&[
             "add", key, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &value, "/f",
         ])?;
@@ -69,5 +77,9 @@ mod tests {
         assert!(RUN_KEY.contains("CurrentVersion\\Run"));
         assert_eq!(VALUE_NAME, "ORBIS");
         assert_eq!(quote_executable(Path::new(r"C:\Program Files\ORBIS\ORBIS.exe")), r#""C:\Program Files\ORBIS\ORBIS.exe""#);
+        assert_eq!(
+            autostart_command(Path::new(r"C:\Program Files\ORBIS\ORBIS.exe"), true),
+            r#""C:\Program Files\ORBIS\ORBIS.exe" --tray"#
+        );
     }
 }

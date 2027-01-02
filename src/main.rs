@@ -14,8 +14,12 @@ mod sha256;
 mod store;
 mod studio;
 mod theme;
+mod tray;
 mod updater;
 mod ytdlp;
+
+#[cfg(test)]
+mod integration_tests;
 
 use std::sync::Arc;
 
@@ -79,10 +83,12 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    let start_in_tray = args.iter().skip(1).any(|arg| arg == "--tray");
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("ORBIS")
         .with_inner_size([1360.0, 900.0])
-        .with_min_inner_size([1040.0, 700.0]);
+        .with_min_inner_size([1040.0, 700.0])
+        .with_visible(!start_in_tray);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
@@ -94,7 +100,7 @@ fn main() -> eframe::Result {
     let result = eframe::run_native(
         "ORBIS",
         options,
-        Box::new(|cc| Ok(Box::new(app::DesktopApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(app::DesktopApp::new(cc, start_in_tray)))),
     );
     if let Err(error) = &result {
         log_message(&format!("run_native ERROR: {error:?}\n"));

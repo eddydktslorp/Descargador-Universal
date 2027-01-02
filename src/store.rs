@@ -2,7 +2,7 @@ use crate::model::{Job, JobError, JobStatus, Preferences};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug)]
 pub struct Paths {
@@ -184,6 +184,109 @@ pub fn save_jobs(path: &Path, jobs: &[Job]) -> std::io::Result<()> {
     write_json_atomic(path, &jobs)
 }
 
+pub const BACKUP_SCHEMA: u32 = 1;
+pub const BACKUP_PREFIX: &str = "ORBIS-respaldo-";
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupFile {
+    pub schema: u32,
+    pub exported_at: u64,
+    pub preferences: Preferences,
+    pub jobs: Vec<Job>,
+}
+
+fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Guarda ajustes e historial junto a las descargas, sin incluir los archivos
+/// descargados ni eliminar nada que ya exista en la carpeta.
+pub fn export_backup(
+    paths: &Paths,
+    preferences: &Preferences,
+    jobs: &[Job],
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(&paths.downloads_dir)
+        .map_err(|error| format!("No se pudo preparar la carpeta de respaldos: {error}"))?;
+    let mut stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let target = loop {
+        let name = format!("{BACKUP_PREFIX}{stamp:013}.json");
+        let candidate = paths.downloads_dir.join(name);
+        if !candidate.exists() {
+            break candidate;
+        }
+        stamp = stamp.saturating_add(1);
+    };
+    let backup = BackupFile {
+        schema: BACKUP_SCHEMA,
+        exported_at: unix_seconds(),
+        preferences: preferences.clone().sanitized(),
+        jobs: jobs.to_vec(),
+    };
+    write_json_atomic(&target, &backup)
+        .map_err(|error| format!("No se pudo escribir el respaldo: {error}"))?;
+    Ok(target)
+}
+
+pub fn latest_backup(downloads: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(downloads).ok()?;
+    let mut backups: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(|name| name.starts_with(BACKUP_PREFIX) && name.ends_with(".json"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    backups.sort_by(|left, right| left.file_name().cmp(&right.file_name()));
+    backups.pop()
+}
+
+/// Lee el respaldo más reciente de la carpeta de descargas. Los trabajos que
+/// estaban activos al exportarlo pasan a «interrumpidos» para no reanudarse
+/// de forma implícita.
+pub fn import_latest_backup(downloads: &Path) -> Result<BackupFile, String> {
+    let path = latest_backup(downloads)
+        .ok_or_else(|| "No se encontró ningún respaldo ORBIS en la carpeta de descargas.".to_string())?;
+    let text = fs::read_to_string(&path)
+        .map_err(|error| format!("No se pudo leer el respaldo: {error}"))?;
+    let mut backup: BackupFile = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|error| format!("El respaldo no es válido: {error}"))?;
+    if backup.schema != BACKUP_SCHEMA {
+        return Err(format!(
+            "El respaldo usa una versión incompatible (schema {}).",
+            backup.schema
+        ));
+    }
+    backup.preferences = backup.preferences.sanitized();
+    let now = unix_seconds();
+    for job in &mut backup.jobs {
+        job.cancel = Default::default();
+        job.canceling = false;
+        if job.status.is_active() {
+            job.status = JobStatus::Error;
+            job.error = Some(JobError {
+                message: "La descarga estaba activa al exportar el respaldo.".into(),
+                hint: "Pulsa Reintentar para volver a encolarla.".into(),
+            });
+            job.finished_at = Some(now);
+            job.stage = "interrumpida".into();
+        }
+    }
+    Ok(backup)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +322,60 @@ mod tests {
         assert_eq!(interrupted.status, JobStatus::Error);
         assert!(interrupted.error.as_ref().unwrap().message.contains("interrumpió"));
         assert_eq!(loaded.iter().find(|j| j.id == "b").unwrap().status, JobStatus::Done);
+    }
+
+    #[test]
+    fn respaldo_exporta_y_restaura_ajustes_e_historial() {
+        let dir = test_dir("backup");
+        let paths = Paths {
+            root: dir.clone(),
+            data_dir: dir.join("data"),
+            downloads_dir: dir.join("downloads"),
+            preferences_file: dir.join("data").join("preferences.json"),
+            jobs_file: dir.join("data").join("native-jobs.json"),
+            yt_dlp: None,
+            ffmpeg: None,
+        };
+        let mut preferences = Preferences::default();
+        preferences.theme = "light".into();
+        preferences.animations = false;
+        let mut active = Job::new("running".into(), DownloadOptions::default());
+        active.status = JobStatus::Running;
+        let mut done = Job::new("done".into(), DownloadOptions::default());
+        done.status = JobStatus::Done;
+        done.stage = "listo".into();
+
+        let first = export_backup(&paths, &preferences, &[active.clone(), done.clone()]).unwrap();
+        let second = export_backup(&paths, &preferences, &[done]).unwrap();
+        assert_eq!(latest_backup(&paths.downloads_dir).as_deref(), Some(second.as_path()));
+        assert_ne!(first, second);
+
+        let restored = import_latest_backup(&paths.downloads_dir).unwrap();
+        assert_eq!(restored.schema, BACKUP_SCHEMA);
+        assert_eq!(restored.preferences.theme, "light");
+        assert!(!restored.preferences.animations);
+        let job = restored.jobs.iter().find(|j| j.id == "done").unwrap();
+        assert_eq!(job.status, JobStatus::Done);
+
+        // Un respaldo con una descarga activa no la reanuda al importarlo.
+        let third = export_backup(&paths, &preferences, &[active]).unwrap();
+        let restored = import_latest_backup(&paths.downloads_dir).unwrap();
+        assert_eq!(latest_backup(&paths.downloads_dir), Some(third));
+        assert_eq!(restored.jobs[0].status, JobStatus::Error);
+        assert!(restored.jobs[0].error.as_ref().unwrap().message.contains("respaldo"));
+    }
+
+    #[test]
+    fn respaldo_inexistente_o_invalido_se_rechaza() {
+        let dir = test_dir("backup-invalid");
+        assert!(import_latest_backup(&dir).is_err());
+        fs::write(dir.join("ORBIS-respaldo-0000000000001.json"), "{ roto").unwrap();
+        assert!(import_latest_backup(&dir).is_err());
+        fs::write(
+            dir.join("ORBIS-respaldo-0000000000002.json"),
+            r#"{"schema":99,"exportedAt":0,"preferences":{},"jobs":[]}"#,
+        )
+        .unwrap();
+        assert!(import_latest_backup(&dir).unwrap_err().contains("incompatible"));
     }
 }
