@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 pub const KOFI_URL: &str = "https://ko-fi.com/eddydktslorp";
 pub const AUTHOR_GITHUB_URL: &str = "https://github.com/eddydktslorp";
 pub const QR_SOURCE_URL: &str =
-    "https://raw.githubusercontent.com/eddydktslorp/SOLES/main/brand/apoyo_qr.png";
+    "https://raw.githubusercontent.com/eddydktslorp/ORBIS/main/assets/apoyo_qr.png";
 pub const QR_BYTES: &[u8] = include_bytes!("../assets/apoyo_qr.png");
 pub const QR_FILE_NAME: &str = "ORBIS-apoyo-QR.png";
 
