@@ -2,7 +2,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontF
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
-pub struct Palette {
+pub struct StudioTokens {
     pub dark: bool,
     pub bg: Color32,
     pub glow_a: Color32,
@@ -31,6 +31,9 @@ pub struct Palette {
     pub shadow: Color32,
 }
 
+/// Alias usado por las vistas; los valores viven en el sistema Studio.
+pub type Palette = StudioTokens;
+
 fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
@@ -41,7 +44,7 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
 
 pub fn palette(dark: bool) -> Palette {
     if dark {
-        Palette {
+        StudioTokens {
             dark: true,
             bg: rgb(4, 7, 18),
             glow_a: rgba(34, 88, 235, 72),
@@ -70,7 +73,7 @@ pub fn palette(dark: bool) -> Palette {
             shadow: rgba(0, 0, 0, 150),
         }
     } else {
-        Palette {
+        StudioTokens {
             dark: false,
             bg: rgb(235, 241, 253),
             glow_a: rgba(42, 105, 255, 40),

@@ -108,6 +108,7 @@ pub struct Preferences {
     pub auto_analyze_on_paste: bool,
     pub notifications: bool,
     pub animations: bool,
+    pub autostart: bool,
 }
 
 impl Default for Preferences {
@@ -132,6 +133,7 @@ impl Default for Preferences {
             auto_analyze_on_paste: false,
             notifications: true,
             animations: true,
+            autostart: false,
         }
     }
 }

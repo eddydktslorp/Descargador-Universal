@@ -37,7 +37,7 @@ fn root_has_marker(dir: &Path) -> bool {
 }
 
 fn discover_root() -> PathBuf {
-    if let Some(home) = env_path("DESCARGADOR_HOME") {
+    if let Some(home) = env_path("ORBIS_HOME") {
         return home;
     }
     let mut starts: Vec<PathBuf> = Vec::new();
@@ -70,7 +70,7 @@ impl Paths {
             .ok()
             .and_then(|p| p.parent().map(PathBuf::from))
             .unwrap_or_else(|| root.clone());
-        let data_dir = env_path("DESCARGADOR_DATA_DIR").unwrap_or_else(|| root.join("data"));
+        let data_dir = env_path("ORBIS_DATA_DIR").unwrap_or_else(|| root.join("data"));
         let downloads_dir = env_path("DOWNLOAD_DIR").unwrap_or_else(|| root.join("downloads"));
         let yt_candidates = [
             env_path("YTDLP_PATH"),

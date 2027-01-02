@@ -16,7 +16,7 @@ fn main() {
     let assets = manifest.join("assets");
 
     let (status, resource) = if target_env == "msvc" {
-        let res = out_dir.join("descargador-universal.res");
+        let res = out_dir.join("orbis.res");
         let status = Command::new(env::var("RC").unwrap_or_else(|_| "rc.exe".into()))
             .current_dir(&assets)
             .arg("/nologo")
@@ -27,7 +27,7 @@ fn main() {
             .unwrap_or_else(|e| panic!("No se pudo ejecutar rc.exe para incrustar el icono: {e}"));
         (status, res)
     } else {
-        let obj = out_dir.join("descargador-universal-icon.o");
+        let obj = out_dir.join("orbis-icon.o");
         let windres = env::var("WINDRES").unwrap_or_else(|_| "windres".into());
         let status = Command::new(windres)
             .current_dir(&assets)

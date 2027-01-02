@@ -717,21 +717,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "descargador-universal"
-version = "1.0.0"
-dependencies = [
- "eframe",
- "egui",
- "image",
- "regex",
- "scraper",
- "serde",
- "serde_json",
- "ureq",
- "url",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2213,6 +2198,22 @@ checksum = "5df339f526ea9a60e371768d50efc2f2508c7203290731565d1f7a6f71d21747"
 dependencies = [
  "libc",
  "libredox",
+]
+
+[[package]]
+name = "orbis"
+version = "2.0.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "image",
+ "native-tls",
+ "regex",
+ "scraper",
+ "serde",
+ "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]

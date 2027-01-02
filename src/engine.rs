@@ -395,6 +395,24 @@ pub fn open_in_explorer(path: &Path, reveal: bool) {
     };
 }
 
+/// Abre una URL HTTPS con el navegador predeterminado del sistema.
+pub fn open_url(url: &str) -> bool {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn().is_ok()
+    }
+}
+
 pub fn analyze_sync(
     url: &str,
     items: u8,

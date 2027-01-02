@@ -1,0 +1,45 @@
+/*
+ * Studio 1.0 — espejo de tokens de ORBIS.
+ * La app nativa consume los mismos valores mediante StudioProvider y
+ * theme::StudioTokens; este archivo documenta la paleta para diseño.
+ */
+:root,
+[data-studio="dark"] {
+  --studio-bg: #040712;
+  --studio-card: #0a1124;
+  --studio-card-2: #060b18;
+  --studio-field: #050a16;
+  --studio-text: #f2f7ff;
+  --studio-text-2: #d1dff7;
+  --studio-muted: #8ca0c3;
+  --studio-accent: #4b8cff;
+  --studio-accent-hover: #76a8ff;
+  --studio-success: #5ce4a8;
+  --studio-warn: #ffd166;
+  --studio-danger: #ff7e94;
+  --studio-chrome-hi: #f7fcff;
+  --studio-chrome-mid: #9db8e5;
+  --studio-chrome-dark: #08132a;
+  --studio-radius-card: 22px;
+  --studio-space: 10px;
+}
+
+[data-studio="light"] {
+  --studio-bg: #ebf1fd;
+  --studio-card: #f9fbff;
+  --studio-card-2: #eaf1fe;
+  --studio-field: #e8f0ff;
+  --studio-text: #071227;
+  --studio-text-2: #1d2f52;
+  --studio-muted: #4f6280;
+  --studio-accent: #1656e6;
+  --studio-accent-hover: #0e43ba;
+  --studio-success: #0b784f;
+  --studio-warn: #7a5200;
+  --studio-danger: #b7203c;
+  --studio-chrome-hi: #ffffff;
+  --studio-chrome-mid: #5f7dae;
+  --studio-chrome-dark: #06122b;
+  --studio-radius-card: 22px;
+  --studio-space: 10px;
+}

@@ -2,20 +2,25 @@
 
 mod analyze;
 mod app;
+mod autostart;
 mod direct;
 mod engine;
 mod images;
 mod model;
 mod net;
 mod scanner;
+mod settings_support;
+mod sha256;
 mod store;
+mod studio;
 mod theme;
+mod updater;
 mod ytdlp;
 
 use std::sync::Arc;
 
 fn main() -> eframe::Result {
-    let error_log = std::env::var_os("DESCARGADOR_ERROR_LOG").map(std::path::PathBuf::from);
+    let error_log = std::env::var_os("ORBIS_ERROR_LOG").map(std::path::PathBuf::from);
     let log_message = |message: &str| {
         if let Some(path) = &error_log {
             let _ = std::fs::write(path, message);
@@ -40,7 +45,7 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--analyze") {
         let Some(url) = args.get(2) else {
-            eprintln!("Uso: descargador-universal --analyze <url>");
+            eprintln!("Uso: orbis --analyze <url>");
             return Ok(());
         };
         match analyze::analyze_url(url, 50, None, None, &paths) {
@@ -52,8 +57,30 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    if args.get(1).map(String::as_str) == Some("--check-update") {
+        match updater::check_for_updates() {
+            Ok(updater::CheckOutcome::UpToDate { current, latest }) => {
+                println!("ORBIS {current}: estás al día (última versión publicada: {latest}).");
+            }
+            Ok(updater::CheckOutcome::Available(manifest)) => {
+                println!(
+                    "Nueva versión de ORBIS disponible: {} (actual: {}).",
+                    manifest.version,
+                    env!("CARGO_PKG_VERSION")
+                );
+                println!("Notas: {}", manifest.notes);
+                println!("Paquete: {}", manifest.url);
+                println!("SHA-256: {}", manifest.sha256);
+            }
+            Err(error) => {
+                eprintln!("No se pudo comprobar la actualización: {error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("Descargador Universal")
+        .with_title("ORBIS")
         .with_inner_size([1360.0, 900.0])
         .with_min_inner_size([1040.0, 700.0]);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
@@ -65,7 +92,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "Descargador Universal",
+        "ORBIS",
         options,
         Box::new(|cc| Ok(Box::new(app::DesktopApp::new(cc)))),
     );

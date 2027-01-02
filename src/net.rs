@@ -1,4 +1,5 @@
 use std::io::Read;
+use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
 
@@ -7,9 +8,22 @@ pub const USER_AGENT: &str =
 pub const MAX_PAGE_BYTES: u64 = 3 * 1024 * 1024;
 pub const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
-pub fn agent() -> ureq::Agent {
+/// Construye un agente con el TLS del sistema (Schannel en Windows).
+///
+/// `ureq` solo instala su backend TLS automáticamente cuando se habilita la
+/// feature `tls` (rustls). Al usar `native-tls`, el conector debe pasarse de
+/// forma explícita o cualquier petición HTTPS falla en tiempo de ejecución.
+pub fn agent_builder() -> ureq::AgentBuilder {
+    let connector = native_tls::TlsConnector::builder()
+        .build()
+        .expect("No se pudo inicializar el conector TLS del sistema");
     ureq::AgentBuilder::new()
         .user_agent(USER_AGENT)
+        .tls_connector(Arc::new(connector))
+}
+
+pub fn agent() -> ureq::Agent {
+    agent_builder()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(45))
         .timeout_write(Duration::from_secs(20))
@@ -17,8 +31,7 @@ pub fn agent() -> ureq::Agent {
 }
 
 pub fn http_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .user_agent(USER_AGENT)
+    agent_builder()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(30))
         .timeout_write(Duration::from_secs(20))

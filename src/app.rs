@@ -7,6 +7,9 @@ use crate::model::{
 };
 use crate::theme::{self, Palette};
 use crate::theme::body_font;
+use crate::studio::StudioProvider;
+use crate::settings_support;
+use crate::updater::{self, CheckOutcome, UpdateManifest};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect,
     RichText, ScrollArea, Sense, Stroke, TextureHandle, Ui, Vec2,
@@ -16,6 +19,14 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+// Accesibilidad nativa (egui + AccessKit) y atajos:
+// - Los controles personalizados publican semantics con WidgetInfo (role=checkbox),
+//   el nombre visible como aria-label y un estado seleccionado comprensible.
+// - Los botones propios usan texto visible; el foco se muestra con focus-visible
+//   del tema para que se pueda recorrer con Tab.
+// - Atajos globales cuando no se escribe: Ctrl+1 Descargar, Ctrl+2 Cola,
+//   Ctrl+3 Ajustes y Ctrl+, Ajustes. Se documentan en el README.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -33,6 +44,7 @@ enum NoticeKind {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NoticeAction {
     ViewQueue,
+    OpenSettings,
 }
 
 #[derive(Clone)]
@@ -83,6 +95,7 @@ struct Art {
     wordmark_dark: TextureHandle,
     wordmark_light: TextureHandle,
     glow: TextureHandle,
+    support_qr: TextureHandle,
 }
 
 impl Art {
@@ -94,6 +107,7 @@ impl Art {
             wordmark_dark: load_texture(ctx, "wordmark-dark", include_bytes!("../assets/wordmark-dark.png")),
             wordmark_light: load_texture(ctx, "wordmark-light", include_bytes!("../assets/wordmark-light.png")),
             glow,
+            support_qr: load_texture(ctx, "support-qr", settings_support::QR_BYTES),
         }
     }
 
@@ -104,6 +118,30 @@ impl Art {
             &self.wordmark_light
         }
     }
+}
+
+#[derive(Clone)]
+enum UpdateUiState {
+    Idle,
+    Checking,
+    UpToDate { current: String, latest: String },
+    Available(UpdateManifest),
+    Downloading {
+        manifest: UpdateManifest,
+        received: u64,
+        total: u64,
+    },
+    Downloaded {
+        manifest: UpdateManifest,
+        path: PathBuf,
+    },
+    Error(String),
+}
+
+enum UpdateEvent {
+    Check(Result<CheckOutcome, String>),
+    DownloadProgress { received: u64, total: u64 },
+    DownloadFinished(Result<(UpdateManifest, PathBuf), String>),
 }
 
 fn load_texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> TextureHandle {
@@ -163,6 +201,11 @@ pub struct DesktopApp {
     queue_search: String,
     // Ajustes
     settings_draft: Preferences,
+    // Actualizador
+    update_state: UpdateUiState,
+    update_rx: Option<mpsc::Receiver<UpdateEvent>>,
+    update_auto_started: bool,
+    update_check_silent: bool,
     // Avisos
     notice: Option<Notice>,
     job_states: HashMap<String, JobStatus>,
@@ -180,27 +223,29 @@ pub struct DesktopApp {
 
 impl DesktopApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::install_fonts(&cc.egui_ctx);
-        theme::install_styles(&cc.egui_ctx);
+        StudioProvider::install_fonts(&cc.egui_ctx);
+        StudioProvider::install_styles(&cc.egui_ctx);
         let paths = crate::store::Paths::discover();
         let core = Arc::new(Mutex::new(Core::load(paths)));
         core.lock().unwrap().ctx = Some(cc.egui_ctx.clone());
         let prefs = core.lock().unwrap().prefs.clone();
-        let settings_draft = prefs.clone();
+        let mut settings_draft = prefs.clone();
+        // El registro de Windows es la fuente de verdad para el inicio automático.
+        settings_draft.autostart = crate::autostart::is_autostart_enabled();
         let dark = cc.egui_ctx.theme() == egui::Theme::Dark;
         let _ = dark;
-        let initial_view = match std::env::var("DESCARGADOR_INITIAL_VIEW").as_deref() {
+        let initial_view = match std::env::var("ORBIS_INITIAL_VIEW").as_deref() {
             Ok("queue") => View::Queue,
             Ok("settings") => View::Settings,
             _ => View::Download,
         };
-        let pending_auto_url = std::env::var("DESCARGADOR_AUTO_URL")
+        let pending_auto_url = std::env::var("ORBIS_AUTO_URL")
             .ok()
             .map(|url| url.trim().to_string())
             .filter(|url| !url.is_empty());
-        let auto_download = std::env::var("DESCARGADOR_AUTO_DOWNLOAD").as_deref() == Ok("1");
-        let screenshot_to = std::env::var_os("DESCARGADOR_SCREENSHOT_TO").map(PathBuf::from);
-        let fixed_scroll_y = std::env::var("DESCARGADOR_SCROLL_Y")
+        let auto_download = std::env::var("ORBIS_AUTO_DOWNLOAD").as_deref() == Ok("1");
+        let screenshot_to = std::env::var_os("ORBIS_SCREENSHOT_TO").map(PathBuf::from);
+        let fixed_scroll_y = std::env::var("ORBIS_SCROLL_Y")
             .ok()
             .and_then(|value| value.parse::<f32>().ok());
         Self {
@@ -225,11 +270,15 @@ impl DesktopApp {
                 prefs.quality.clone()
             },
             audio_choice: prefs.audio_format.clone(),
-            advanced_open: std::env::var("DESCARGADOR_ADVANCED").as_deref() == Ok("1"),
+            advanced_open: std::env::var("ORBIS_ADVANCED").as_deref() == Ok("1"),
             advanced: Advanced::from_prefs(&prefs),
             queue_filter: "all".into(),
             queue_search: String::new(),
             settings_draft,
+            update_state: UpdateUiState::Idle,
+            update_rx: None,
+            update_auto_started: false,
+            update_check_silent: true,
             notice: None,
             job_states: HashMap::new(),
             pending_auto_url,
@@ -266,6 +315,19 @@ impl DesktopApp {
 
     fn save_preferences(&mut self, ctx: &egui::Context, prefs: Preferences) {
         let sanitized = prefs.sanitized();
+        let previous_autostart = self.core.lock().unwrap().prefs.autostart;
+        if sanitized.autostart != previous_autostart {
+            if let Err(error) = crate::autostart::set_autostart(sanitized.autostart) {
+                self.settings_draft.autostart = previous_autostart;
+                self.notify(
+                    NoticeKind::Error,
+                    "No se pudo cambiar el inicio automático.",
+                    Some(error),
+                    None,
+                );
+                return;
+            }
+        }
         let result = {
             let mut guard = self.core.lock().unwrap();
             guard.set_preferences(sanitized.clone())
@@ -273,7 +335,7 @@ impl DesktopApp {
         match result {
             Ok(()) => {
                 self.settings_draft = sanitized.clone();
-                theme::apply_theme(ctx, &sanitized.theme);
+                StudioProvider::apply_theme(ctx, &sanitized.theme);
                 self.notify(
                     NoticeKind::Success,
                     "Preferencias guardadas.",
@@ -305,7 +367,7 @@ impl DesktopApp {
         match result {
             Ok(()) => {
                 self.settings_draft.theme = next.to_string();
-                theme::apply_theme(ctx, next);
+                StudioProvider::apply_theme(ctx, next);
                 ctx.request_repaint();
             }
             Err(error) => {
@@ -315,6 +377,136 @@ impl DesktopApp {
                     Some(error),
                     None,
                 );
+            }
+        }
+    }
+
+    fn start_update_check(&mut self, ctx: &egui::Context, silent: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_state = UpdateUiState::Checking;
+        self.update_check_silent = silent;
+        thread::spawn(move || {
+            let _ = tx.send(UpdateEvent::Check(updater::check_for_updates()));
+        });
+        ctx.request_repaint();
+    }
+
+    fn start_update_download(&mut self, ctx: &egui::Context, manifest: UpdateManifest) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_state = UpdateUiState::Downloading {
+            manifest: manifest.clone(),
+            received: 0,
+            total: manifest.size,
+        };
+        let data_dir = self.core.lock().unwrap().paths.data_dir.clone();
+        thread::spawn(move || {
+            let progress_tx = tx.clone();
+            let result = updater::download_update(&manifest, &data_dir, |received, total| {
+                let _ = progress_tx.send(UpdateEvent::DownloadProgress { received, total });
+            });
+            let event = result.map(|path| (manifest, path));
+            let _ = tx.send(UpdateEvent::DownloadFinished(event));
+        });
+        ctx.request_repaint();
+    }
+
+    fn poll_update(&mut self, ctx: &egui::Context) {
+        loop {
+            let message = match self.update_rx.as_ref() {
+                Some(rx) => rx.try_recv(),
+                None => break,
+            };
+            match message {
+                Ok(UpdateEvent::Check(Ok(CheckOutcome::UpToDate { current, latest }))) => {
+                    self.update_state = UpdateUiState::UpToDate { current, latest };
+                    self.update_rx = None;
+                    if !self.update_check_silent {
+                        self.notify(
+                            NoticeKind::Success,
+                            "ORBIS está actualizado.",
+                            Some("Tienes la última versión publicada.".into()),
+                            None,
+                        );
+                    }
+                }
+                Ok(UpdateEvent::Check(Ok(CheckOutcome::Available(manifest)))) => {
+                    let version = manifest.version.clone();
+                    self.update_state = UpdateUiState::Available(manifest);
+                    self.update_rx = None;
+                    self.notify(
+                        NoticeKind::Success,
+                        format!("Nueva versión de ORBIS disponible: {version}."),
+                        Some("Puedes descargarla desde Ajustes › Actualizaciones.".into()),
+                        Some(NoticeAction::OpenSettings),
+                    );
+                }
+                Ok(UpdateEvent::Check(Err(error))) => {
+                    self.update_state = UpdateUiState::Error(error.clone());
+                    self.update_rx = None;
+                    if !self.update_check_silent {
+                        self.notify(
+                            NoticeKind::Error,
+                            "No se pudo comprobar la actualización.",
+                            Some(error),
+                            None,
+                        );
+                    }
+                }
+                Ok(UpdateEvent::DownloadProgress { received, total }) => {
+                    if let UpdateUiState::Downloading {
+                        received: current,
+                        total: current_total,
+                        ..
+                    } = &mut self.update_state
+                    {
+                        *current = received;
+                        if total > 0 {
+                            *current_total = total;
+                        }
+                    }
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                Ok(UpdateEvent::DownloadFinished(Ok((manifest, path)))) => {
+                    self.update_state = UpdateUiState::Downloaded { manifest, path };
+                    self.update_rx = None;
+                    self.notify(
+                        NoticeKind::Success,
+                        "Actualización descargada y verificada.",
+                        Some("Puedes instalarla desde Ajustes › Actualizaciones.".into()),
+                        Some(NoticeAction::OpenSettings),
+                    );
+                }
+                Ok(UpdateEvent::DownloadFinished(Err(error))) => {
+                    self.update_state = UpdateUiState::Error(error.clone());
+                    self.update_rx = None;
+                    self.notify(
+                        NoticeKind::Error,
+                        "No se pudo descargar la actualización.",
+                        Some(error),
+                        None,
+                    );
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if matches!(
+                        self.update_state,
+                        UpdateUiState::Checking | UpdateUiState::Downloading { .. }
+                    ) {
+                        self.update_state = UpdateUiState::Error(
+                            "La comprobación se interrumpió antes de terminar.".into(),
+                        );
+                    }
+                    self.update_rx = None;
+                    break;
+                }
             }
         }
     }
@@ -567,6 +759,23 @@ impl eframe::App for DesktopApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
+        if !ctx.wants_keyboard_input() {
+            let (download, queue, settings, shortcut_settings) = ctx.input(|input| {
+                (
+                    input.modifiers.ctrl && input.key_pressed(egui::Key::Num1),
+                    input.modifiers.ctrl && input.key_pressed(egui::Key::Num2),
+                    input.modifiers.ctrl && input.key_pressed(egui::Key::Num3),
+                    input.modifiers.ctrl && input.key_pressed(egui::Key::Comma),
+                )
+            });
+            if download {
+                self.view = View::Download;
+            } else if queue {
+                self.view = View::Queue;
+            } else if settings || shortcut_settings {
+                self.view = View::Settings;
+            }
+        }
         if !self.auto_analyze_started {
             if let Some(url) = self.pending_auto_url.take() {
                 self.auto_analyze_started = true;
@@ -603,9 +812,17 @@ impl eframe::App for DesktopApp {
         }
         self.poll_analysis(ctx);
         self.images.poll(ctx);
+        if !self.update_auto_started {
+            self.update_auto_started = true;
+            // Las capturas visuales y los tests no deben depender de la red.
+            if self.screenshot_to.is_none() {
+                self.start_update_check(ctx, true);
+            }
+        }
+        self.poll_update(ctx);
         let prefs = self.core.lock().unwrap().prefs.clone();
-        theme::apply_theme(ctx, &prefs.theme);
-        let palette = theme::palette(ctx.theme() == egui::Theme::Dark);
+        StudioProvider::apply_theme(ctx, &prefs.theme);
+        let palette = StudioProvider::tokens(ctx.theme() == egui::Theme::Dark);
         self.check_job_transitions(ctx);
         self.clear_notice_if_expired(ctx);
 
@@ -663,7 +880,7 @@ impl eframe::App for DesktopApp {
                 }
             } else {
                 self.started_at.elapsed() >= Duration::from_millis(
-                    std::env::var("DESCARGADOR_SCREENSHOT_DELAY_MS")
+                    std::env::var("ORBIS_SCREENSHOT_DELAY_MS")
                         .ok()
                         .and_then(|v| v.parse::<u64>().ok())
                         .unwrap_or(1600),
@@ -695,6 +912,9 @@ impl eframe::App for DesktopApp {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
         if self.images.has_pending() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if self.update_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         if self.screenshot_to.is_some() && !self.screenshot_requested {
@@ -762,7 +982,7 @@ impl DesktopApp {
         ui.add_space(14.0);
         ui.vertical_centered(|ui| {
             ui.label(
-                RichText::new("Los archivos se guardan en tu carpeta de descargas. Respeta los derechos de autor y las condiciones de cada sitio; no se admite contenido con DRM.")
+                RichText::new("ORBIS guarda los archivos en tu carpeta de descargas. Respeta los derechos de autor y las condiciones de cada sitio; no se admite contenido con DRM.")
                     .font(body_font(12.5))
                     .color(palette.muted),
             );
@@ -824,10 +1044,18 @@ impl DesktopApp {
                                     );
                                 }
                             });
-                            if notice.action == Some(NoticeAction::ViewQueue) {
-                                if primary_button(ui, "Ver cola", palette).clicked() {
-                                    action = true;
+                            match notice.action {
+                                Some(NoticeAction::ViewQueue) => {
+                                    if primary_button(ui, "Ver cola", palette).clicked() {
+                                        action = true;
+                                    }
                                 }
+                                Some(NoticeAction::OpenSettings) => {
+                                    if primary_button(ui, "Ver ajustes", palette).clicked() {
+                                        action = true;
+                                    }
+                                }
+                                None => {}
                             }
             if ghost_button(ui, "X", palette).clicked() {
                                 close = true;
@@ -836,7 +1064,10 @@ impl DesktopApp {
                     });
             });
         if action {
-            self.view = View::Queue;
+            self.view = match notice.action {
+                Some(NoticeAction::OpenSettings) => View::Settings,
+                _ => View::Queue,
+            };
             self.notice = None;
         } else if close {
             self.notice = None;
@@ -1100,6 +1331,14 @@ fn chrome_checkbox(
         *value = !*value;
         response.mark_changed();
     }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            true,
+            *value,
+            label.unwrap_or("Seleccionar"),
+        )
+    });
     response
 }
 
@@ -1114,7 +1353,7 @@ impl DesktopApp {
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.label(
-                        RichText::new("DESCARGADOR LOCAL")
+                        RichText::new("ORBIS · LOCAL")
                             .font(theme::display_medium_font(11.0))
                             .color(palette.accent),
                     );
@@ -2350,6 +2589,252 @@ impl DesktopApp {
             let prefs = self.settings_draft.clone().sanitized();
             self.save_preferences(ctx, prefs);
         }
+
+        ui.add_space(18.0);
+        let qr_texture = self.art.support_qr.clone();
+        let mut support_action = SupportAction::None;
+        ui.columns(2, |cols| {
+            frame_card(&mut cols[0], "DISEÑO · STUDIO", palette, |ui| {
+                studio_section(ui, palette);
+            });
+            frame_card(&mut cols[1], "APOYO Y AUTORÍA", palette, |ui| {
+                support_action = support_section(ui, &qr_texture, palette);
+            });
+        });
+        match support_action {
+            SupportAction::None => {}
+            SupportAction::OpenKofi => {
+                if !engine::open_url(settings_support::KOFI_URL) {
+                    self.notify(
+                        NoticeKind::Error,
+                        "No se pudo abrir Ko-fi en el navegador.",
+                        None,
+                        None,
+                    );
+                }
+            }
+            SupportAction::SaveQr => {
+                match settings_support::save_support_qr(&downloads_dir) {
+                    Ok(path) => self.notify(
+                        NoticeKind::Success,
+                        "QR de Yape guardado.",
+                        Some(path.display().to_string()),
+                        None,
+                    ),
+                    Err(error) => self.notify(
+                        NoticeKind::Error,
+                        "No se pudo guardar el QR de Yape.",
+                        Some(error.to_string()),
+                        None,
+                    ),
+                }
+            }
+            SupportAction::OpenAuthor => {
+                if !engine::open_url(settings_support::AUTHOR_GITHUB_URL) {
+                    self.notify(
+                        NoticeKind::Error,
+                        "No se pudo abrir el perfil de GitHub.",
+                        None,
+                        None,
+                    );
+                }
+            }
+        }
+
+        ui.add_space(14.0);
+        frame_card(ui, "ACTUALIZACIONES", palette, |ui| {
+            self.update_section(ui, ctx, palette);
+        });
+    }
+
+    fn update_section(&mut self, ui: &mut Ui, ctx: &egui::Context, palette: &Palette) {
+        let state = self.update_state.clone();
+        let time = Self::time(ctx);
+        let animate = self.core.lock().unwrap().prefs.animations;
+        let mut check_now = false;
+        let mut download: Option<UpdateManifest> = None;
+        let mut install: Option<PathBuf> = None;
+        let mut open_release = false;
+
+        ui.horizontal_wrapped(|ui| {
+            chip_ui(ui, &format!("ORBIS v{}", env!("CARGO_PKG_VERSION")), palette);
+            ui.label(
+                RichText::new("Actualizador integrado · descarga verificada por SHA-256")
+                    .font(theme::body_font(12.0))
+                    .color(palette.muted),
+            );
+        });
+        ui.add_space(8.0);
+        match state {
+            UpdateUiState::Idle => {
+                ui.label(
+                    RichText::new("Comprueba si hay una versión nueva de ORBIS. La descarga solo se inicia si tú lo pides.")
+                        .font(theme::body_font(13.0))
+                        .color(palette.text2),
+                );
+                ui.add_space(6.0);
+                if primary_button(ui, "Buscar actualización", palette).clicked() {
+                    check_now = true;
+                }
+            }
+            UpdateUiState::Checking => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new("Buscando una versión nueva de ORBIS…")
+                            .font(theme::body_font(13.0))
+                            .color(palette.text2),
+                    );
+                });
+            }
+            UpdateUiState::UpToDate { current, latest } => {
+                ui.label(
+                    RichText::new(format!("Estás en la última versión publicada: v{latest}."))
+                        .font(theme::semibold_font(13.5))
+                        .color(palette.success),
+                );
+                ui.label(
+                    RichText::new(format!("Versión instalada: v{current}."))
+                        .font(theme::body_font(12.0))
+                        .color(palette.muted),
+                );
+                ui.add_space(4.0);
+                if secondary_button(ui, "Comprobar de nuevo", palette).clicked() {
+                    check_now = true;
+                }
+            }
+            UpdateUiState::Available(manifest) => {
+                ui.label(
+                    RichText::new(format!("Nueva versión disponible: v{}.", manifest.version))
+                        .font(theme::semibold_font(14.0))
+                        .color(palette.accent),
+                );
+                if !manifest.notes.trim().is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(manifest.notes.clone())
+                                .font(theme::body_font(12.5))
+                                .color(palette.text2),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.add_space(5.0);
+                if primary_button(ui, "Descargar actualización", palette).clicked() {
+                    download = Some(manifest.clone());
+                }
+                if ghost_button(ui, "Ver release en GitHub", palette).clicked() {
+                    open_release = true;
+                }
+            }
+            UpdateUiState::Downloading {
+                manifest,
+                received,
+                total,
+            } => {
+                ui.label(
+                    RichText::new(format!(
+                        "Descargando ORBIS v{}… {} / {}",
+                        manifest.version,
+                        human_size(received),
+                        human_size(total)
+                    ))
+                    .font(theme::body_font(13.0))
+                    .color(palette.text2),
+                );
+                ui.add_space(5.0);
+                let percent = if total > 0 {
+                    received as f32 / total as f32 * 100.0
+                } else {
+                    0.0
+                };
+                paint_progress_bar(ui, percent, true, false, palette, time, animate);
+                ui.add_space(3.0);
+                ui.label(
+                    RichText::new("Al terminar se comprobará el SHA-256 antes de ofrecerte instalarla.")
+                        .font(theme::body_font(11.5))
+                        .color(palette.muted),
+                );
+            }
+            UpdateUiState::Downloaded { manifest, path } => {
+                ui.label(
+                    RichText::new(format!(
+                        "ORBIS v{} está descargada y verificada por SHA-256.",
+                        manifest.version
+                    ))
+                    .font(theme::semibold_font(13.5))
+                    .color(palette.success),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(path.display().to_string())
+                            .font(theme::body_font(11.5))
+                            .color(palette.muted),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(5.0);
+                if primary_button(ui, "Instalar y reiniciar", palette).clicked() {
+                    install = Some(path.clone());
+                }
+                if secondary_button(ui, "Abrir carpeta", palette).clicked() {
+                    if let Some(parent) = path.parent() {
+                        engine::open_in_explorer(parent, false);
+                    }
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("ORBIS se cerrará, sustituirá sus archivos portables por los de la nueva versión y volverá a abrirse. Tus ajustes y descargas no se tocan.")
+                            .font(theme::body_font(11.5))
+                            .color(palette.muted),
+                    )
+                    .wrap(),
+                );
+            }
+            UpdateUiState::Error(error) => {
+                ui.label(
+                    RichText::new(format!("No se pudo completar la actualización: {error}"))
+                        .font(theme::body_font(13.0))
+                        .color(palette.danger),
+                );
+                ui.add_space(5.0);
+                if secondary_button(ui, "Reintentar", palette).clicked() {
+                    check_now = true;
+                }
+            }
+        }
+
+        if check_now {
+            self.start_update_check(ctx, false);
+        }
+        if let Some(manifest) = download {
+            self.start_update_download(ctx, manifest);
+        }
+        if open_release && !engine::open_url("https://github.com/eddydktslorp/ORBIS/releases/latest") {
+            self.notify(
+                NoticeKind::Error,
+                "No se pudo abrir la release en el navegador.",
+                None,
+                None,
+            );
+        }
+        if let Some(path) = install {
+            let data_dir = self.core.lock().unwrap().paths.data_dir.clone();
+            match updater::install_update(&path, &data_dir) {
+                Ok(()) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Err(error) => {
+                    self.update_state = UpdateUiState::Error(error.clone());
+                    self.notify(
+                        NoticeKind::Error,
+                        "No se pudo iniciar la instalación.",
+                        Some(error),
+                        None,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -2632,6 +3117,123 @@ fn frame_card(ui: &mut Ui, title: &str, palette: &Palette, add_contents: impl Fn
     });
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SupportAction {
+    None,
+    OpenKofi,
+    SaveQr,
+    OpenAuthor,
+}
+
+fn studio_swatch(ui: &mut Ui, label: &str, color: Color32, palette: &Palette) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(4), color);
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(4),
+            Stroke::new(1.0_f32, palette.line_strong),
+            egui::StrokeKind::Inside,
+        );
+        ui.label(
+            RichText::new(label)
+                .font(theme::body_font(12.0))
+                .color(palette.text2),
+        );
+    });
+}
+
+fn studio_section(ui: &mut Ui, palette: &Palette) {
+    let tokens = StudioProvider::tokens(palette.dark);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new(format!("{} {}", StudioProvider::NAME, StudioProvider::VERSION))
+                .font(theme::display_medium_font(12.0))
+                .color(palette.accent),
+        );
+        chip_ui(ui, "Sistema de diseño nativo", palette);
+    });
+    ui.add_space(5.0);
+    ui.add(
+        egui::Label::new(
+            RichText::new(
+                "Diseño propio de ORBIS: cromo líquido, cobalto y tinta. La interfaz nativa consume los tokens de Studio mediante StudioProvider.",
+            )
+            .font(theme::body_font(12.5))
+            .color(palette.text2),
+        )
+        .wrap(),
+    );
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        studio_swatch(ui, "Cobalto", tokens.accent, palette);
+        studio_swatch(ui, "Cromo", tokens.chrome_hi, palette);
+        studio_swatch(ui, "Tinta", tokens.bg, palette);
+        studio_swatch(ui, "Cielo", tokens.text2, palette);
+    });
+    ui.add_space(7.0);
+    ui.label(
+        RichText::new("Tokens: --studio-accent · --studio-radius-card · --studio-space")
+            .font(theme::body_font(11.5))
+            .color(palette.muted),
+    )
+    .on_hover_text(StudioProvider::TOKENS);
+}
+
+fn support_section(ui: &mut Ui, qr: &TextureHandle, palette: &Palette) -> SupportAction {
+    let mut action = SupportAction::None;
+    ui.horizontal_top(|ui| {
+        Frame::new()
+            .fill(Color32::WHITE)
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::same(7))
+            .show(ui, |ui| {
+                ui.add(egui::Image::new(qr).fit_to_exact_size(Vec2::splat(116.0)))
+                    .on_hover_text(format!(
+                        "QR de apoyo · fuente: {}",
+                        settings_support::QR_SOURCE_URL
+                    ));
+            });
+        ui.add_space(14.0);
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new("Apoya el proyecto")
+                    .font(theme::semibold_font(16.0))
+                    .color(palette.text),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Si ORBIS te ahorra tiempo, puedes invitarme un café en Ko-fi o escanear el QR de Yape desde tu teléfono.")
+                        .font(theme::body_font(12.5))
+                        .color(palette.text2),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Apoyar en Ko-fi", palette).clicked() {
+                    action = SupportAction::OpenKofi;
+                }
+                if secondary_button(ui, "Descargar QR de Yape", palette).clicked() {
+                    action = SupportAction::SaveQr;
+                }
+            });
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                if ghost_button(ui, "Por eddydktslorp", palette).clicked() {
+                    action = SupportAction::OpenAuthor;
+                }
+                ui.label(
+                    RichText::new("Perfil y código en GitHub")
+                        .font(theme::body_font(11.5))
+                        .color(palette.muted),
+                );
+            });
+        });
+    });
+    action
+}
+
 fn settings_flow(ui: &mut Ui, prefs: &mut Preferences, palette: &Palette) {
     field_label(ui, "Tema de la interfaz", palette);
     combo_box(ui, "pref-theme", &mut prefs.theme, THEMES, ui.available_width(), palette);
@@ -2671,6 +3273,15 @@ fn settings_flow(ui: &mut Ui, prefs: &mut Preferences, palette: &Palette) {
     ui.add_space(4.0);
     checkbox(ui, &mut prefs.auto_analyze_on_paste, "Analizar automáticamente al pegar", palette);
     checkbox(ui, &mut prefs.notifications, "Avisos al terminar una descarga", palette);
+    checkbox(ui, &mut prefs.autostart, "Iniciar con Windows", palette);
+    ui.add(
+        egui::Label::new(
+            RichText::new("ORBIS puede iniciar con Windows en tu sesión. Es opcional y se desactiva aquí mismo; al cerrar la app se detienen las descargas.")
+                .font(theme::body_font(11.5))
+                .color(palette.muted),
+        )
+        .wrap(),
+    );
 }
 
 fn settings_av(ui: &mut Ui, prefs: &mut Preferences, palette: &Palette) {
