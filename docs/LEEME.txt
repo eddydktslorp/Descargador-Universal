@@ -1,0 +1,51 @@
+ORBIS 2.0.0
+============
+
+Aplicación nativa de descargas para Windows x64 (Rust + OpenGL/egui).
+No usa Electron, WebView ni navegador embebido.
+
+CÓMO EJECUTAR
+-------------
+1. Descomprime el ZIP en una carpeta con permisos de escritura.
+2. Ejecuta ORBIS.exe.
+3. Los archivos se guardan en downloads\, junto a la app.
+
+El paquete incluye yt-dlp.exe y ffmpeg.exe en bin\. Son proyectos externos
+que conservan sus licencias. Si un sitio deja de funcionar, actualiza yt-dlp.
+
+NOVEDADES 2.0.0
+----------------
+- Nuevo nombre e identidad ORBIS, con logotipos de cromo y arte orbital.
+- Studio 1.0: sistema de diseño propio (paleta, tipografía y superficies).
+- Actualizador integrado: avisa de nuevas versiones; descarga solo cuando lo
+  pides y verifica SHA-256 antes de instalar.
+- Inicio automático opcional con Windows (solo usuario actual).
+- Bandeja del sistema: cerrar con descargas activas pide cancelarlas y deja
+  ORBIS en la bandeja sin cortar archivos a medias.
+- Respaldo local de ajustes e historial en un JSON dentro de downloads\.
+- Tarjeta "Apoyo y autoría": botón de Ko-fi, QR de Yape visible y descargable,
+  y acceso al perfil de GitHub del creador.
+- Accesibilidad: etiquetas AccessKit y atajos Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+,.
+- Pegado robusto y análisis automático opcional al pegar.
+- Sin límite artificial de tamaño por archivo.
+
+ATAJOS
+------
+Enter: analizar la URL escrita.
+Ctrl+1: Descargar. Ctrl+2: Cola. Ctrl+3 o Ctrl+,: Ajustes.
+
+NOTAS
+-----
+No se admite DRM ni se eluden restricciones de pago o de acceso.
+El escáner HTML no ejecuta JavaScript.
+El actualizador solo actúa por la release de GitHub cuando lo pides.
+
+LICENCIA
+--------
+© 2027 eddydktslorp. Código bajo PolyForm Noncommercial License 1.0.0.
+Consulta LICENSE para el texto completo.
+
+APOYO
+-----
+Ko-fi: https://ko-fi.com/eddydktslorp
+Perfil: https://github.com/eddydktslorp

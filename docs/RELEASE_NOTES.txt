@@ -1,0 +1,1 @@
+ORBIS 2.0.0: nueva identidad y Studio 1.0; bandeja del sistema y cierre controlado; respaldo local de ajustes e historial; actualizador verificado por SHA-256; inicio automático opcional y compatibilidad con el arranque oculto; apoyo con Ko-fi y QR de Yape; accesibilidad y pegado mejorados.

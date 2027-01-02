@@ -1,70 +1,21 @@
-# ORBIS · 2.0.0
+# ORBIS
 
-**Autor:** [eddydktslorp](https://github.com/eddydktslorp)
+ORBIS es un **estudio de descargas nativo para Windows 10/11 x64**, escrito en Rust
+con una interfaz OpenGL propia (`egui`/`eframe`). No usa Electron, Tauri, WebView2 ni un
+servidor HTTP local: es una ventana Windows que habla directamente con `yt-dlp`,
+`ffmpeg` y un descargador HTTP en Rust. Sirve para guardar video, música, galerías de
+fotos y archivos directos desde una URL.
 
-Aplicación **nativa de escritorio para Windows**, escrita en **Rust**, con interfaz
-propia en OpenGL mediante `egui`/`eframe`. No usa Electron, Tauri, WebView2 ni un
-servidor HTTP local: es una ventana Windows normal que llama directamente a `yt-dlp`,
-`ffmpeg` y un descargador HTTP en Rust.
-
-ORBIS es el nuevo nombre de **Descargador Universal**. Conserva la identidad de
-**cromo líquido, azul cobalto y negro tinta**, las tipografías Unbounded y Space
-Grotesk y el arte orbital. La versión 2.0.0 añade **Studio** (sistema de diseño
-propio), actualizador integrado, inicio automático opcional y una tarjeta de apoyo
-al proyecto con Ko-fi y QR de Yape.
-
-![ORBIS nativo en Windows](docs/preview.jpg)
-
-## Uso rápido
-
-La **release 2.0.0** está publicada en
-[GitHub Releases](https://github.com/eddydktslorp/ORBIS/releases/tag/2.0.0).
-
-Descarga `ORBIS-2.0.0-win64.zip`, descomprímelo y ejecuta `ORBIS.exe`. El paquete
-portable incluye `yt-dlp.exe` y `ffmpeg.exe` en `bin\`, junto con `LEEME.txt`,
-`LICENSE` y una vista previa.
-
-Si compilas desde el código, el ejecutable local queda en:
-
-```text
-target\release\orbis.exe
-```
-
-La carpeta preparada para distribuir es `dist\ORBIS\`; el ZIP listo para publicar es
-`dist\ORBIS-2.0.0-win64.zip`.
-
-Requisitos de ejecución:
-
-- Windows 10/11 x64.
-- `yt-dlp.exe` y `ffmpeg.exe` en `bin\` junto al ejecutable/proyecto, o en el `PATH`.
-  También se pueden indicar con `YTDLP_PATH` y `FFMPEG_PATH`.
-- Node.js es **opcional**: si existe en el `PATH`, la app lo pasa a yt-dlp como motor
-  JavaScript para los sitios que lo necesitan (por ejemplo YouTube). La interfaz y la
-  descarga directa no dependen de Node.
-- Para la autoactualización en Windows se usa PowerShell y el instalador integrado
-  (sin privilegios de administrador).
-
-Estructura portable:
-
-```text
-ORBIS\
-  ORBIS.exe
-  LEEME.txt
-  LICENSE
-  vista-previa.jpg
-  bin\yt-dlp.exe
-  bin\ffmpeg.exe
-  data\                 (se crea al usar la app)
-  downloads\            (salida; configurable)
-```
-
-Los binarios externos no se versionan en Git por tamaño. El ZIP de la release los
-incluye en `bin\`; si compilas desde el código, colócalos ahí o en el `PATH`.
+ORBIS es el nuevo nombre de **Descargador Universal**. Conserva la dirección de arte de
+cromo líquido, azul cobalto y negro tinta, las tipografías Unbounded y Space Grotesk y
+el arte orbital. La versión 2.0.0 añade **Studio 1.0** (sistema de diseño propio),
+bandeja del sistema, respaldo local, actualizador integrado, inicio automático opcional y
+mejoras de accesibilidad y pegado.
 
 ## Qué hace
 
 - **Tres vistas:** Descargar, Cola y Ajustes, con barra superior fija, tema Seguir al
-  sistema / Claro / Oscuro y persistencia.
+  sistema / Claro / Oscuro y preferencias persistentes.
 - **Análisis:** yt-dlp obtiene título, canal, duración, miniatura y calidades. Si no hay
   formatos descargables, un escáner HTML en Rust busca imágenes y archivos.
 - **Video y audio:** MP4, WebM, MKV, MOV y AVI; MP3, M4A, Opus, FLAC, WAV, Vorbis y
@@ -85,97 +36,109 @@ incluye en `bin\`; si compilas desde el código, colócalos ahí o en el `PATH`.
   `data/native-jobs.json`. Los trabajos activos que quedan al cerrar se restauran como
   interrumpidos y se pueden reintentar. Retención: 7 días; los archivos nunca se borran
   automáticamente.
+- **Bandeja y cierre controlado:** si cierras con descargas activas, ORBIS pide
+  cancelarlas y puede quedar en la bandeja del sistema sin cortar archivos a medias. El
+  icono de bandeja permite volver a mostrar la ventana, abrir la cola o salir.
+- **Respaldo local:** exporta e importa ajustes e historial en un único JSON dentro de
+  `downloads\`. Restaurar no borra los archivos descargados.
 - **Ajustes:** todos los valores de análisis y descarga, calidad de audio, subtítulos,
-  incrustados, velocidad, fragmentos, analizar al pegar, avisos, animaciones e inicio
-  automático.
+  incrustados, velocidad, fragmentos, analizar al pegar, avisos, animaciones, inicio
+  automático y respaldo.
 - **Opciones de acceso:** Referer y cookies de navegador (`chrome`, `edge`, `firefox`,
   `brave`, `chromium`) para yt-dlp.
-- **Estudio de diseño:** `Studio 1.0` centraliza la paleta, tipografía y superficies en
-  `StudioProvider`/`StudioTokens`; `assets/studio.css` replica los tokens para diseño.
-  En Ajustes → «Diseño · Studio» se muestran los swatches y el estado del sistema.
+- **Studio 1.0:** `StudioProvider`/`StudioTokens` centralizan paleta, tipografía y
+  superficies; `assets/studio.css` replica los tokens para diseño. En Ajustes →
+  «Diseño · Studio» se muestran los swatches y el estado del sistema.
 - **Actualizador integrado:** consulta la última release de GitHub, avisa si hay una
   versión nueva y solo descarga cuando lo pides. Verifica tamaño y SHA-256, instala el
   paquete portable en la carpeta actual y reinicia la app. Nunca actualiza sin tu acción.
 - **Inicio con Windows:** casilla opcional en Ajustes que registra/elimina ORBIS en
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (solo el usuario actual).
-- **Apoyo y autoría:** en Ajustes, tarjeta «Apoyo y autoría» con botón de
-  [Ko-fi](https://ko-fi.com/eddydktslorp), QR de Yape visible y descargable sin
-  sobrescribir, y acceso al perfil GitHub de
-  [eddydktslorp](https://github.com/eddydktslorp).
-- **Accesibilidad:** los controles personalizados publican semántica AccessKit con
-  roles/etiquetas (incluidos los checkboxes), el foco es visible con Tab y los atajos de
-  teclado funcionan cuando no se está escribiendo: `Ctrl+1` Descargar, `Ctrl+2` Cola,
-  `Ctrl+3` Ajustes y `Ctrl+,` Ajustes.
-- **Portapapeles y pegado:** al pegar en el campo de URL, ORBIS mantiene la ventana
-  visible y enfocada; si «Analizar automáticamente al pegar» está activo, inicia el
-  análisis automáticamente. `Enter` también analiza.
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (solo usuario actual). ORBIS puede
+  arrancar oculto en la bandeja.
+- **Accesibilidad:** los controles publican semántica AccessKit con roles y etiquetas
+  (incluidos los checkboxes); foco visible con Tab y atajos `Ctrl+1` Descargar, `Ctrl+2`
+  Cola, `Ctrl+3` o `Ctrl+,` Ajustes cuando no se está escribiendo.
+- **Pegado:** ORBIS mantiene la ventana visible y enfocada al pegar en el campo de URL; si
+  «Analizar automáticamente al pegar» está activo, inicia el análisis. `Enter` analiza.
+- **Autoría visible:** en Ajustes, el botón «Por eddydktslorp» abre el perfil de GitHub
+  del creador. La tarjeta «Apoyo y autoría» incluye Ko-fi y un QR de Yape descargable.
 
-![Ajustes de ORBIS: Studio, Ko-fi y QR de Yape](docs/ajustes-apoyo.jpg)
+## Inicio rápido
 
-## Identidad visual y rendimiento
+1. Descarga el paquete de la
+   [release 2.0.0](https://github.com/eddydktslorp/ORBIS/releases/tag/2.0.0).
+2. Descomprímelo en una carpeta con permisos de escritura.
+3. Ejecuta `ORBIS.exe`.
 
-- Recursos embebidos: wordmarks ORBIS (`assets/wordmark-*.png`), `chrome-orb.png`,
-  `brand-chrome.png`, `icon.png`, `apoyo_qr.png`, `studio.css` y fuentes TTF derivadas
-  de Space Grotesk y Unbounded (SIL OFL, licencias en `assets/fonts/`). No hay peticiones
-  a Google Fonts ni CDN.
-- Icono propio incrustado como recurso PE (16–256 px) en el `.exe`, además del icono
-  de ventana; `assets/app.rc` incluye versión de producto 2.0.0 y autoría.
-- Perfil release con LTO delgado, una unidad de código y símbolos eliminados.
-- Cola y progreso actualizados por hilos de trabajo; la UI solo lee estado compartido.
-- Miniaturas y portadas en un almacén con cola limitada a 4 descargas simultáneas.
-- Animaciones suaves con repintado moderado y opción para desactivarlas en Ajustes.
-
-## Desarrollo
-
-Rust estable. La compilación se validó con el target **GNU**
-(`stable-x86_64-pc-windows-gnu`) y el kit portable
-[w64devkit](https://github.com/skeeto/w64devkit) en el `PATH`. En PowerShell:
+Comandos equivalentes en PowerShell:
 
 ```powershell
-$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
-$env:PATH = "$env:USERPROFILE\w64devkit\w64devkit\bin;$env:USERPROFILE\.cargo\bin;$env:PATH"
-cargo test
-cargo build --release
-cargo run --release
+Invoke-WebRequest "https://github.com/eddydktslorp/ORBIS/releases/download/2.0.0/ORBIS-2.0.0-win64.zip" -OutFile "ORBIS-2.0.0-win64.zip"
+Expand-Archive .\ORBIS-2.0.0-win64.zip -DestinationPath .\ORBIS
+cd .\ORBIS
+.\ORBIS.exe
 ```
 
-Con w64devkit 2.12.1 fue necesario copiar `libgcc.a` como `libgcc_eh.a` en su carpeta
-`lib\gcc\x86_64-w64-mingw32\...` porque el enlazador de Rust pide ese nombre. La ruta
-oficial recomendada es usar el toolchain **MSVC** con Visual Studio Build Tools
-(componente C++); el código no depende de GNU. `build.rs` compila `assets/app.rc` con
-`windres` (GNU) o `rc.exe` (MSVC) para incrustar icono y versión. El toolchain MSVC
-activo sin `rc.exe` no puede ejecutar ese paso.
+El paquete portable contiene `ORBIS.exe`, `LEEME.txt`, `LICENSE`,
+`vista-previa.jpg` y los binarios externos `bin\yt-dlp.exe` y `bin\ffmpeg.exe`. Al
+ejecutarlo se crean `data\` (preferencias e historial), `downloads\` (salida) y `.tmp\`
+(temporal) junto al ejecutable.
 
-Diagnóstico sin interfaz:
+## Requisitos de ejecución
+
+- **Windows 10/11 x64** y controladores de GPU compatibles con OpenGL (la interfaz usa
+  `glow`).
+- **yt-dlp.exe y ffmpeg.exe**: se incluyen en el ZIP. Desde el código deben estar en
+  `bin\` junto al proyecto/ejecutable o en el `PATH`; también se pueden indicar con
+  `YTDLP_PATH` y `FFMPEG_PATH`.
+- **Node.js, Deno o Bun (opcional):** si están en el `PATH`, se pasan a yt-dlp como
+  motor JavaScript para sitios que lo necesitan. La interfaz y la descarga directa no
+  dependen de Node.
+- **PowerShell integrado en Windows** para la autoactualización portable; no requiere
+  privilegios de administrador.
+- Para compilar, consulta la guía siguiente.
+
+## Compilar desde el código
+
+La guía completa, con requisitos de MSVC/GNU, w64devkit, `libgcc_eh`, recursos PE,
+pruebas y empaquetado, está en **[docs/COMPILACION.md](docs/COMPILACION.md)**. Resumen:
 
 ```powershell
-target\debug\orbis.exe --analyze "https://ejemplo.com/galeria"
-target\debug\orbis.exe --check-update
+git clone https://github.com/eddydktslorp/ORBIS.git
+cd ORBIS
+# coloca yt-dlp.exe y ffmpeg.exe en bin\ (ver la guía)
+cargo test --locked
+cargo build --release --locked
+.\target\release\orbis.exe
 ```
 
-### Variables de entorno
+Si usas el toolchain GNU, activa antes `stable-x86_64-pc-windows-gnu` y w64devkit en el
+`PATH` como se explica en la guía. Para preparar el ZIP y el manifiesto:
 
-| Variable | Uso |
-|---|---|
-| `ORBIS_HOME` | Raíz de la app (por defecto se detecta subiendo desde el cwd/ejecutable) |
-| `ORBIS_DATA_DIR` | Carpeta de `preferences.json`, `native-jobs.json` y `updates/` |
-| `DOWNLOAD_DIR` | Carpeta de descargas |
-| `YTDLP_PATH`, `FFMPEG_PATH` | Rutas explícitas a los binarios |
-| `MAX_CONCURRENT` | Descargas simultáneas, 1–16 (3 por defecto) |
-| `MAX_JOBS` | Tamaño máximo del historial (500 por defecto) |
-| `ORBIS_UPDATE_API_URL` | URL alternativa de la API de releases para probar el actualizador |
-| `ORBIS_ERROR_LOG` | Ruta de un log mínimo de arranque/errores de ventana |
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
+```
 
-`ORBIS_INITIAL_VIEW`, `ORBIS_AUTO_URL`, `ORBIS_AUTO_DOWNLOAD`, `ORBIS_ADVANCED`,
-`ORBIS_SCROLL_Y`, `ORBIS_SCREENSHOT_TO` y `ORBIS_SCREENSHOT_DELAY_MS` son ganchos de
-QA usados para capturas reproducibles; no afectan al uso normal.
+La salida queda en `dist\ORBIS\`, `dist\ORBIS-2.0.0-win64.zip`, `dist\ORBIS-update.json`
+y `dist\SHA256SUMS.txt`. El script ejecuta las pruebas y compila en modo release.
 
-### Estructura
+## Capturas
+
+![ORBIS nativo en Windows: vista Descargar](docs/preview.jpg)
+
+![ORBIS: cola de descargas con un video completado](docs/cola.jpg)
+
+![ORBIS: Ajustes con Studio, apoyo y autoría](docs/ajustes-apoyo.jpg)
+
+![ORBIS: respaldo local y actualizador en Ajustes](docs/ajustes-respaldo.jpg)
+
+## Estructura y arquitectura
 
 ```text
 src/
-  main.rs              Ventana nativa, icono, TEMP, --analyze y --check-update
-  app.rs               UI egui: vistas, widgets, pintura, atajos y capturas de QA
+  main.rs              Ventana nativa, icono, TEMP, --analyze, --check-update y --tray
+  app.rs               UI egui: vistas, widgets, pintura, atajos, bandeja y QA
+  tray.rs              Icono de bandeja, menú y eventos
   theme.rs             StudioTokens, paletas clara/oscura, fuentes y estilos
   studio.rs            StudioProvider y espejo de tokens Studio
   settings_support.rs  Ko-fi, perfil GitHub y guardado del QR de apoyo
@@ -184,49 +147,58 @@ src/
   sha256.rs            SHA-256 propio para verificar actualizaciones
   images.rs            Carga asíncrona de miniaturas con cola limitada
   model.rs             Preferencias, opciones, trabajos, resultados y serialización
-  store.rs             Rutas, lectura/escritura atómica JSON y restauración
+  store.rs             Rutas, JSON atómico, restauración y respaldo
   analyze.rs           Orquesta yt-dlp → escáner HTML
   scanner.rs           Extracción HTML, srcset, CSS, JSON-LD, image-set y embeds
   ytdlp.rs             Argumentos, proceso yt-dlp, progreso, errores y descarga
   direct.rs            Descarga directa HTTP, nombres seguros y progreso
   engine.rs            Cola, concurrencia, cancelación, reintentos, historial y persistencia
   net.rs               Cliente HTTP, límites de página/imagen y validación de URL
+  integration_tests.rs Servidor HTTP local para pruebas de integración
 assets/                Arte PNG, icono, QR, Studio CSS, fuentes TTF y licencias OFL
-  app.rc               Icono y versión incrustados en el ejecutable
-  icon.ico             Icono multirresolución (16–256 px)
+  app.rc / icon.ico     Icono y versión incrustados en el ejecutable
 build.rs               Compilación del recurso Windows de icono/versión
-docs/                  Vista previa y capturas de la documentación
+docs/                  Guía de compilación, capturas, LEEME y notas de release
+scripts/               Empaquetado reproducible de la release
 ```
 
-### Release 2.0.0
+- **Rendimiento:** perfil release con LTO delgado, una unidad de código y símbolos
+  eliminados. Cola, descargas y miniaturas trabajan en hilos; la UI solo lee estado
+  compartido. Las animaciones se pueden desactivar en Ajustes.
+- **Recursos embebidos:** wordmarks ORBIS (`assets/wordmark-*.png`), `chrome-orb.png`,
+  `brand-chrome.png`, `icon.png`, `apoyo_qr.png`, `studio.css` y fuentes TTF derivadas de
+  Space Grotesk y Unbounded (SIL OFL, licencias en `assets/fonts/`). No hay peticiones a
+  Google Fonts ni CDN.
+- **Sin puertos locales:** la app no abre un servidor HTTP ni una API.
+- **Datos locales:** preferencias, historial y respaldo son archivos JSON legibles que
+  puedes copiar o respaldar. No hay telemetría.
+- **Privacidad de red:** el HTML remoto se interpreta como datos y nunca se ejecuta;
+  las cookies de navegador solo las usa yt-dlp para video/audio, no la descarga directa.
+- **Actualizador:** el ZIP y su SHA-256 se verifican antes de reemplazar la carpeta
+  portable y reiniciar; solo se descarga tras pulsar «Actualizar» o solicitar la
+  comprobación. No hay rollback automático ni firma Authenticode.
 
-- `dist/ORBIS-2.0.0-win64.zip` y `dist/ORBIS-update.json` se preparan localmente.
-- El repositorio publica la release `2.0.0` en GitHub con el ZIP, el manifiesto y las
-  notas; la app usa `ORBIS-update.json` para futuras actualizaciones.
-- Los binarios `yt-dlp.exe` y `ffmpeg.exe` del paquete son herramientas externas y se
-  actualizan aparte cuando cambian los sitios; consulta sus licencias y proyectos de
-  origen.
+## Desarrollo y pruebas
 
-## Pruebas
-
-`cargo test` cubre 17 pruebas de lógica:
+`cargo test --locked` ejecuta **22 pruebas**: 20 unitarias y 2 de integración con un
+servidor TCP local, sin Internet. Cubren:
 
 - análisis de candidatos HTML, lazy images, `image-set` y JSON-LD;
-- argumentos de yt-dlp para audio, WebM y contenedores;
-- parseo de progreso y rechazo de páginas sin formatos;
+- argumentos de yt-dlp para audio, WebM y contenedores; parseo de progreso;
 - nombres seguros y unicidad de archivos directos;
-- preferencias antiguas, BOM, saneamiento WebM/H.264;
-- historial: trabajos activos restaurados como interrumpidos;
-- análisis de una página local con caída al escáner HTML;
-- cancelación en cola;
-- SHA-256, comparación de versiones y manifiesto del actualizador;
-- autostart: clave HKCU y ruta entre comillas;
-- QR de apoyo: copia sin sobrescribir;
-- tokens Studio con contraste en ambos temas.
+- preferencias antiguas, BOM, saneamiento WebM/H.264 y tokens Studio;
+- historial, restauración de trabajos interrumpidos y respaldo local;
+- cancelación en cola, SHA-256 y manifiesto del actualizador;
+- análisis → descarga directa → persistencia en disco con servidor local;
+- inicio automático (clave HKCU y ruta entre comillas);
+- copia del QR de apoyo sin sobrescribir.
 
 Además se validó en ejecución real con capturas nativas de las vistas Descargar, Cola y
-Ajustes en tema oscuro y claro, y con un servidor local de fixtures para análisis,
-galería y descargas directas. Los scripts temporales de QA no forman parte del producto.
+Ajustes en tema oscuro y claro, análisis HTTPS, descarga directa HTTPS y paquete
+portable. `--analyze URL`, `--check-update` y `--tray` permiten diagnóstico sin abrir la
+interfaz. Los ganchos `ORBIS_INITIAL_VIEW`, `ORBIS_AUTO_URL`, `ORBIS_AUTO_DOWNLOAD`,
+`ORBIS_ADVANCED`, `ORBIS_SCROLL_Y`, `ORBIS_SCREENSHOT_TO` y
+`ORBIS_SCREENSHOT_DELAY_MS` son solo para QA reproducible; no afectan al uso normal.
 
 ## Límites conocidos
 
@@ -241,35 +213,33 @@ galería y descargas directas. Los scripts temporales de QA no forman parte del 
   `target\debug` o `cargo run`, no está pensado para instalarse encima. No hay rollback
   automático ni instalador MSI firmado.
 - No hay coordinación entre varias instancias que usen la misma carpeta de datos.
+- No se reproduce video dentro de ORBIS; tras descargar, el botón «Abrir archivo» usa la
+  aplicación asociada de Windows.
 
-## Seguridad y privacidad
+## Licencia y autoría
 
-- La aplicación de escritorio **no abre ningún puerto HTTP** ni expone una API.
-- Preferencias, historial y descargas viven solo en este equipo. No hay telemetría.
-- El HTML remoto se interpreta como datos; nunca se ejecuta en la app.
-- Los nombres de archivo se sanean y las descargas directas se escriben en temporal y se
-  renombran al completar.
-- yt-dlp y ffmpeg se ejecutan directamente, sin shell, con `CREATE_NO_WINDOW` y una
-  carpeta temporal propia; ffmpeg se usa para unir/convertir medios.
-- El actualizador y los enlaces externos solo se ejecutan cuando el usuario pulsa una
-  acción; las descargas de actualización se verifican por SHA-256 antes de instalarse.
-- El inicio automático solo añade un valor en el registro del usuario actual y se puede
-  desactivar desde Ajustes.
-- El modo `--analyze` y `--check-update` son ayudas de diagnóstico y no abren interfaz.
+© 2027 **eddydktslorp**. Repositorio:
+[https://github.com/eddydktslorp/ORBIS](https://github.com/eddydktslorp/ORBIS).
 
-## Licencia
-
-© 2027 **eddydktslorp**. ORBIS se distribuye bajo la
-[PolyForm Noncommercial License 1.0.0](LICENSE). Puedes usar, copiar, modificar y
-redistribuir el proyecto sin coste para fines no comerciales, siempre que conserves el
-aviso de autoría (`Required Notice`) y la licencia. El uso comercial no está permitido.
-Es una licencia de código disponible, no una licencia de código abierto aprobada por la
-OSI.
+ORBIS se distribuye bajo [PolyForm Noncommercial License 1.0.0](LICENSE). Puedes usar,
+copiar, modificar y redistribuir el proyecto sin coste para fines no comerciales,
+siempre que conserves el aviso de autoría y la licencia. El uso comercial no está
+permitido. Es una licencia de código disponible, no una licencia aprobada por la OSI
+como código abierto.
 
 Las fuentes Space Grotesk y Unbounded están bajo SIL Open Font License 1.1; los textos
 completos están en `assets/fonts/OFL-SpaceGrotesk.txt` y
-`assets/fonts/OFL-Unbounded.txt`. El QR de apoyo procede del proyecto público
-[SOLES](https://github.com/eddydktslorp/SOLES). `yt-dlp` y `ffmpeg` conservan sus
-licencias respectivas (Unlicense/GPL según su distribución; ffmpeg-static se distribuye
-como GPL). Las dependencias y recursos de terceros no quedan cubiertos por la licencia
-del código original.
+`assets/fonts/OFL-Unbounded.txt`. `yt-dlp` y `ffmpeg` conservan sus licencias
+respectivas (Unlicense/GPL según su distribución). Las dependencias y recursos de
+terceros no quedan cubiertos por la licencia del código original.
+
+## Apoyo al proyecto
+
+ORBIS es gratuito y no tiene telemetría ni anuncios. Si te ahorra tiempo, puedes
+invitarme un café en Ko-fi o escanear el QR de Yape desde **Ajustes → Apoyo y autoría**
+(también se puede descargar desde la app). El apoyo es opcional y no desbloquea
+funciones.
+
+[**Apoyar en Ko-fi**](https://ko-fi.com/eddydktslorp) · [Perfil de eddydktslorp](https://github.com/eddydktslorp)
+
+![Código QR de Yape para apoyar ORBIS](assets/apoyo_qr.png)
