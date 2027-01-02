@@ -21,6 +21,21 @@ if (-not $SkipTests) {
     & cargo test --locked
     if ($LASTEXITCODE -ne 0) { throw "cargo test fallo con codigo $LASTEXITCODE" }
 }
+
+# El binario publicado no debe llevar la ruta personal de quien lo compiló.
+$remapFlags = @(
+    "--remap-path-prefix=$env:USERPROFILE=~",
+    "--remap-path-prefix=$($env:USERPROFILE -replace '\\', '/')=~"
+)
+$flagSeparator = [char]31
+if ($env:CARGO_ENCODED_RUSTFLAGS) {
+    $env:CARGO_ENCODED_RUSTFLAGS = (@($env:CARGO_ENCODED_RUSTFLAGS) + $remapFlags) -join $flagSeparator
+} elseif ($env:RUSTFLAGS) {
+    throw "RUSTFLAGS ya esta definido. Ejecuta el empaquetado desde una terminal sin RUSTFLAGS."
+} else {
+    $env:CARGO_ENCODED_RUSTFLAGS = $remapFlags -join $flagSeparator
+}
+
 & cargo build --release --locked
 if ($LASTEXITCODE -ne 0) { throw "cargo build --release fallo con codigo $LASTEXITCODE" }
 
