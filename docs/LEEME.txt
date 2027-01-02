@@ -20,8 +20,9 @@ NOVEDADES 2.0.0
 - Actualizador integrado: avisa de nuevas versiones; descarga solo cuando lo
   pides y verifica SHA-256 antes de instalar.
 - Inicio automático opcional con Windows (solo usuario actual).
-- Bandeja del sistema: cerrar con descargas activas pide cancelarlas y deja
-  ORBIS en la bandeja sin cortar archivos a medias.
+- Bandeja del sistema: muestra u oculta la ventana, busca actualizaciones y
+  permite salir. Al cerrar se cancelan las descargas activas y se espera a que
+  se detengan (máximo 8 s).
 - Respaldo local de ajustes e historial en un JSON dentro de downloads\.
 - Tarjeta "Apoyo y autoría": botón de Ko-fi, QR de Yape visible y descargable,
   y acceso al perfil de GitHub del creador.
@@ -39,6 +40,7 @@ NOTAS
 No se admite DRM ni se eluden restricciones de pago o de acceso.
 El escáner HTML no ejecuta JavaScript.
 El actualizador solo actúa por la release de GitHub cuando lo pides.
+Validado en Windows 11 Pro (build 26200) x64; no se probó en Windows 10.
 
 LICENCIA
 --------

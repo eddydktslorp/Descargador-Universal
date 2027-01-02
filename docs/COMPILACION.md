@@ -87,6 +87,9 @@ del repositorio o usa `ORBIS_HOME`. El arranque normal crea `data\`, `downloads\
 carpeta temporal `.tmp\` junto a la raíz detectada. `--tray` inicia oculto en la
 bandeja. `--check-update` y `--analyze` son ayudas de diagnóstico sin interfaz.
 
+La versión 2.0.0 se compiló y ejecutó en Windows 11 Pro (10.0.26200) x64. No se probó
+en Windows 10 ni en Windows ARM.
+
 Pruebas: `cargo test` ejecuta 20 pruebas unitarias y 2 de integración con un servidor
 HTTP local y datos temporales. No necesitan Internet. Las pruebas de integración cubren
 análisis, descarga directa, persistencia y la verificación SHA-256 del actualizador.
@@ -105,6 +108,10 @@ El script ejecuta las pruebas, compila `--release --locked`, arma
 `dist\SHA256SUMS.txt`. El manifiesto es el que consulta el actualizador integrado.
 Para omitir las pruebas cuando ya las ejecutaste: `-SkipTests`. Las notas del manifiesto
 se leen de `docs\RELEASE_NOTES.txt`.
+
+Antes de compilar, el script añade `--remap-path-prefix` para sustituir `%USERPROFILE%`
+por `~` en las rutas que Rust incrusta en el ejecutable. Así el binario publicado no
+expone la carpeta personal usada durante la compilación.
 
 El empaquetado no versiona `dist\`, `bin\`, `data\`, `downloads\`, `target\` ni
 `.tmp\`. Publica en la release de GitHub el ZIP, `ORBIS-update.json` y

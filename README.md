@@ -1,10 +1,10 @@
 # ORBIS
 
-ORBIS es un **estudio de descargas nativo para Windows 10/11 x64**, escrito en Rust
-con una interfaz OpenGL propia (`egui`/`eframe`). No usa Electron, Tauri, WebView2 ni un
-servidor HTTP local: es una ventana Windows que habla directamente con `yt-dlp`,
-`ffmpeg` y un descargador HTTP en Rust. Sirve para guardar video, música, galerías de
-fotos y archivos directos desde una URL.
+ORBIS es un **estudio de descargas nativo para Windows 10/11 x64**, para uso personal:
+guarda video, música, galerías de fotos y archivos directos desde una URL sin crear
+cuentas. Está escrito en Rust con una interfaz OpenGL propia (`egui`/`eframe`). No usa
+Electron, Tauri, WebView2 ni un servidor HTTP local: es una ventana Windows que habla
+directamente con `yt-dlp`, `ffmpeg` y un descargador HTTP en Rust.
 
 ORBIS es el nuevo nombre de **Descargador Universal**. Conserva la dirección de arte de
 cromo líquido, azul cobalto y negro tinta, las tipografías Unbounded y Space Grotesk y
@@ -36,9 +36,10 @@ mejoras de accesibilidad y pegado.
   `data/native-jobs.json`. Los trabajos activos que quedan al cerrar se restauran como
   interrumpidos y se pueden reintentar. Retención: 7 días; los archivos nunca se borran
   automáticamente.
-- **Bandeja y cierre controlado:** si cierras con descargas activas, ORBIS pide
-  cancelarlas y puede quedar en la bandeja del sistema sin cortar archivos a medias. El
-  icono de bandeja permite volver a mostrar la ventana, abrir la cola o salir.
+- **Bandeja del sistema y cierre controlado:** desde el icono se puede mostrar u ocultar
+  la ventana, buscar actualizaciones o salir. Al cerrar la ventana se cancelan las
+  descargas activas, se espera a que se detengan (máximo 8 s) y se cierra la app. Si
+  ORBIS se inicia con Windows y la opción de bandeja está activa, arranca oculto.
 - **Respaldo local:** exporta e importa ajustes e historial en un único JSON dentro de
   `downloads\`. Restaurar no borra los archivos descargados.
 - **Ajustes:** todos los valores de análisis y descarga, calidad de audio, subtítulos,
@@ -61,7 +62,7 @@ mejoras de accesibilidad y pegado.
 - **Pegado:** ORBIS mantiene la ventana visible y enfocada al pegar en el campo de URL; si
   «Analizar automáticamente al pegar» está activo, inicia el análisis. `Enter` analiza.
 - **Autoría visible:** en Ajustes, el botón «Por eddydktslorp» abre el perfil de GitHub
-  del creador. La tarjeta «Apoyo y autoría» incluye Ko-fi y un QR de Yape descargable.
+  del creador.
 
 ## Inicio rápido
 
@@ -121,16 +122,6 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 
 La salida queda en `dist\ORBIS\`, `dist\ORBIS-2.0.0-win64.zip`, `dist\ORBIS-update.json`
 y `dist\SHA256SUMS.txt`. El script ejecuta las pruebas y compila en modo release.
-
-## Capturas
-
-![ORBIS nativo en Windows: vista Descargar](docs/preview.jpg)
-
-![ORBIS: cola de descargas con un video completado](docs/cola.jpg)
-
-![ORBIS: Ajustes con Studio, apoyo y autoría](docs/ajustes-apoyo.jpg)
-
-![ORBIS: respaldo local y actualizador en Ajustes](docs/ajustes-respaldo.jpg)
 
 ## Estructura y arquitectura
 
@@ -200,6 +191,16 @@ interfaz. Los ganchos `ORBIS_INITIAL_VIEW`, `ORBIS_AUTO_URL`, `ORBIS_AUTO_DOWNLO
 `ORBIS_ADVANCED`, `ORBIS_SCROLL_Y`, `ORBIS_SCREENSHOT_TO` y
 `ORBIS_SCREENSHOT_DELAY_MS` son solo para QA reproducible; no afectan al uso normal.
 
+## Capturas
+
+![ORBIS nativo en Windows: vista Descargar](docs/preview.jpg)
+
+![ORBIS: cola de descargas con un video completado](docs/cola.jpg)
+
+![ORBIS: Ajustes con Studio, apoyo y autoría](docs/ajustes-apoyo.jpg)
+
+![ORBIS: respaldo local y actualizador en Ajustes](docs/ajustes-respaldo.jpg)
+
 ## Límites conocidos
 
 - No se admite DRM ni se eluden pagos, inicios de sesión o restricciones de acceso.
@@ -213,6 +214,12 @@ interfaz. Los ganchos `ORBIS_INITIAL_VIEW`, `ORBIS_AUTO_URL`, `ORBIS_AUTO_DOWNLO
   `target\debug` o `cargo run`, no está pensado para instalarse encima. No hay rollback
   automático ni instalador MSI firmado.
 - No hay coordinación entre varias instancias que usen la misma carpeta de datos.
+- No sincroniza entre equipos ni usa cuentas o nube.
+- El inicio con Windows depende de la clave `Run` del usuario; políticas, antivirus o
+  el propio Windows pueden bloquearlo.
+- Solo existe para Windows x64; no hay versiones para Windows 10 verificadas, Windows
+  ARM, macOS, Linux, Android ni iOS. Esta entrega se ejecutó y revisó en Windows 11 Pro
+  (10.0.26200) x64; no se probó en Windows 10.
 - No se reproduce video dentro de ORBIS; tras descargar, el botón «Abrir archivo» usa la
   aplicación asociada de Windows.
 
@@ -233,13 +240,13 @@ completos están en `assets/fonts/OFL-SpaceGrotesk.txt` y
 respectivas (Unlicense/GPL según su distribución). Las dependencias y recursos de
 terceros no quedan cubiertos por la licencia del código original.
 
-## Apoyo al proyecto
+## Apoyo
 
-ORBIS es gratuito y no tiene telemetría ni anuncios. Si te ahorra tiempo, puedes
-invitarme un café en Ko-fi o escanear el QR de Yape desde **Ajustes → Apoyo y autoría**
-(también se puede descargar desde la app). El apoyo es opcional y no desbloquea
-funciones.
+ORBIS es gratuito y no comercial. Si te sirve, puedes apoyar su desarrollo en
+[Ko-fi](https://ko-fi.com/eddydktslorp) o con
+[Yape (QR)](https://raw.githubusercontent.com/eddydktslorp/ORBIS/main/assets/apoyo_qr.png).
+El apoyo es opcional y no desbloquea funciones.
 
-[**Apoyar en Ko-fi**](https://ko-fi.com/eddydktslorp) · [Perfil de eddydktslorp](https://github.com/eddydktslorp)
-
-![Código QR de Yape para apoyar ORBIS](assets/apoyo_qr.png)
+<a href="https://raw.githubusercontent.com/eddydktslorp/ORBIS/main/assets/apoyo_qr.png">
+  <img src="https://raw.githubusercontent.com/eddydktslorp/ORBIS/main/assets/apoyo_qr.png" alt="QR de apoyo de eddydktslorp (Yape)" width="180">
+</a>
